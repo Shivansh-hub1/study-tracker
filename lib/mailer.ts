@@ -1,19 +1,26 @@
 import { CANONICAL_SITE_URL } from "./seo";
 
 /*
- * FocusFlow mailer — SMTP-based, provider-agnostic.
- * Works with Gmail (app password), Resend SMTP, Brevo, or any SMTP provider.
- * If SMTP env vars are missing, sending is a no-op (app works without email).
+ * FocusFlow mailer — Resend HTTP API (Edge/Cloudflare) with SMTP fallback (Node).
+ * If neither RESEND_API_KEY nor SMTP env vars are set, sending is a no-op.
  *
  * Env vars:
- *   SMTP_HOST   e.g. smtp.gmail.com  (required)
- *   SMTP_USER   e.g. your@gmail.com  (required)
- *   SMTP_PASS   app password / SMTP key (required)
- *   SMTP_PORT   default 465 (587 = starttls)
- *   MAIL_FROM   default "FocusFlow <SMTP_USER>"
+ *   RESEND_API_KEY  re_... API key (used first; works on Cloudflare Workers)
+ *   MAIL_FROM       default "FocusFlow <SMTP_USER>" or "FocusFlow <no-reply@focusflow.app>"
+ *   SMTP_HOST       e.g. smtp.gmail.com (Node fallback)
+ *   SMTP_USER       e.g. your@gmail.com (Node fallback)
+ *   SMTP_PASS       app password / SMTP key (Node fallback)
+ *   SMTP_PORT       default 465 (587 = starttls)
  */
 
-const FROM = process.env.MAIL_FROM || `FocusFlow <${process.env.SMTP_USER || "no-reply@focusflow.app"}>`;
+function fromAddr(): string {
+  return process.env.MAIL_FROM || `FocusFlow <${process.env.SMTP_USER || "no-reply@focusflow.app"}>`;
+}
+
+function unsubEmail(from: string): string {
+  const m = from.match(/<([^>]+)>/);
+  return m?.[1] || process.env.SMTP_USER || (from.includes("@") ? from.trim() : "no-reply@focusflow.app");
+}
 
 async function transport() {
   const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
@@ -33,27 +40,30 @@ async function transport() {
 }
 
 export function mailConfigured(): boolean {
+  if (process.env.RESEND_API_KEY) return true;
   const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
   return !!(SMTP_HOST && SMTP_USER && SMTP_PASS);
 }
 
 async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
+  const from = fromAddr();
+  const headers = { "List-Unsubscribe": `<mailto:${unsubEmail(from)}>` };
+  const resendKey = process.env.RESEND_API_KEY;
+  if (resendKey) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, subject, html, text, headers }),
+    });
+    if (!res.ok) throw new Error(`Resend error ${res.status}: ${await res.text()}`);
+    return true;
+  }
   const t = await transport();
   if (!t) {
     console.log(`[mailer] not configured — would send "${subject}" to ${to}`);
     return false;
   }
-  await t.sendMail({
-    from: FROM,
-    to,
-    subject,
-    html,
-    text, // plain-text alternative — HTML-only mail scores worse in spam filters
-    headers: {
-      // an unsubscribe path improves Gmail/Outlook bulk classification
-      "List-Unsubscribe": `<mailto:${process.env.SMTP_USER || "no-reply@focusflow.app"}>`,
-    },
-  });
+  await t.sendMail({ from, to, subject, html, text, headers });
   return true;
 }
 
