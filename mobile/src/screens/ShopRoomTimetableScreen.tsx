@@ -1,0 +1,328 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, TextInput, Alert } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { useApp } from "../context";
+import { api } from "../api";
+import { fmtTimer } from "../theme";
+import { Btn, Card, Chip, SectionTitle } from "../ui";
+
+const SHOP_CATS = ["All", "Utility", "Unlocks", "Themes", "Profile", "Pets", "Cosmetics"];
+
+export function ShopScreen() {
+  const { theme, themeId, setThemeId, setFlair } = useApp();
+  const [data, setData] = useState<any>(null);
+  const [cat, setCat] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await api("/api/shop"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const buyOrEquip = async (item: any) => {
+    if (item.owned) {
+      if (item.key.startsWith("theme_")) setThemeId(item.key.replace("theme_", ""));
+      else if (item.key.startsWith("avatar_")) setFlair({ avatar: item.icon });
+      else if (item.key.startsWith("pet_")) setFlair({ pet: item.icon });
+      else if (item.key.startsWith("title_")) setFlair({ title: item.name.replace("Title: ", "") });
+      Alert.alert("Equipped", item.name);
+      return;
+    }
+    setBusyKey(item.key);
+    try {
+      await api("/api/shop", { method: "POST", body: JSON.stringify({ item: item.key }) });
+      Alert.alert("Unlocked!", `Purchased ${item.name}`);
+      await load();
+    } catch (e: any) {
+      Alert.alert("Cannot purchase", e?.message || "Not enough XP");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const items = (data?.items || []).filter((i: any) => cat === "All" || i.cat === cat);
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+    >
+      <Card>
+        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>AVAILABLE XP</Text>
+        <Text style={{ color: theme.accent, fontSize: 28, fontWeight: "800" }}>{data?.xpAvailable ?? 0} XP</Text>
+        <Text style={{ color: theme.muted, fontSize: 12 }}>Total earned: {data?.xp ?? 0} · Spent: {data?.spent ?? 0}</Text>
+      </Card>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {SHOP_CATS.map((c) => <Chip key={c} label={c} active={cat === c} onPress={() => setCat(c)} />)}
+      </ScrollView>
+
+      {items.map((item: any) => {
+        const isEquippedTheme = item.key.startsWith("theme_") && themeId === item.key.replace("theme_", "");
+        return (
+          <Card key={item.key}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Text style={{ fontSize: 28 }}>{item.icon}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>{item.name}</Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>{item.desc}</Text>
+              </View>
+              <Btn
+                variant={item.owned ? "default" : "primary"}
+                busy={busyKey === item.key}
+                label={isEquippedTheme ? "Active" : item.owned ? "Equip" : `${item.cost} XP`}
+                onPress={() => buyOrEquip(item)}
+                style={{ paddingVertical: 8, paddingHorizontal: 12 }}
+                textStyle={{ fontSize: 12 }}
+              />
+            </View>
+          </Card>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+export function RoomScreen() {
+  const { theme, user } = useApp();
+  const [codeInput, setCodeInput] = useState("");
+  const [activeCode, setActiveCode] = useState<string | null>(null);
+  const [room, setRoom] = useState<any>(null);
+  const [displayRem, setDisplayRem] = useState(1500);
+  const [taskInput, setTaskInput] = useState("");
+
+  const memberId = `u_${user?.id || "anon"}`;
+
+  const join = async (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) return;
+    try {
+      const res = await api(`/api/room/${clean}`, {
+        method: "POST",
+        body: JSON.stringify({ action: "join", memberId, name: user?.name || "Student", task: taskInput }),
+      });
+      setActiveCode(clean);
+      setRoom(res);
+      setDisplayRem(res.timer?.remainingSec ?? 1500);
+    } catch (e: any) { Alert.alert("Room error", e?.message || "Failed to join"); }
+  };
+
+  const createRandom = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let c = "";
+    for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+    join(c);
+  };
+
+  const act = async (action: string, extra: any = {}) => {
+    if (!activeCode) return;
+    try {
+      const res = await api(`/api/room/${activeCode}`, {
+        method: "POST",
+        body: JSON.stringify({ action, memberId, from: user?.name || "Buddy", ...extra }),
+      });
+      setRoom(res);
+      setDisplayRem(res.timer?.remainingSec ?? 0);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!activeCode) return;
+    const poll = setInterval(async () => {
+      try {
+        const res = await api(`/api/room/${activeCode}`, {
+          method: "POST",
+          body: JSON.stringify({ action: "heartbeat", memberId, task: taskInput }),
+        });
+        setRoom(res);
+        setDisplayRem(res.timer?.remainingSec ?? 0);
+      } catch {}
+    }, 3000);
+    const tick = setInterval(() => {
+      setDisplayRem((r) => (room?.timer?.status === "running" && r > 0 ? r - 1 : r));
+    }, 1000);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, [activeCode, memberId, taskInput, room?.timer?.status]);
+
+  if (!activeCode) {
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+        <Card>
+          <SectionTitle title="Study Buddy Room" />
+          <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 12 }}>
+            Share a 6-character code to study with a synced timer and emoji reactions.
+          </Text>
+          <TextInput
+            value={taskInput}
+            onChangeText={setTaskInput}
+            placeholder="Your current task (optional)"
+            placeholderTextColor={theme.muted}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text, marginBottom: 10 }}
+          />
+          <Btn label="Create New Room" variant="primary" onPress={createRandom} />
+        </Card>
+
+        <Card>
+          <SectionTitle title="Join by Code" />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <TextInput
+              value={codeInput}
+              onChangeText={setCodeInput}
+              autoCapitalize="characters"
+              placeholder="e.g. A7K9P2"
+              placeholderTextColor={theme.muted}
+              style={{ flex: 1, backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }}
+            />
+            <Btn label="Join" variant="primary" onPress={() => join(codeInput)} />
+          </View>
+        </Card>
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <Card style={{ alignItems: "center", paddingVertical: 20 }}>
+        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>ROOM {activeCode}</Text>
+        <Text style={{ color: theme.text, fontSize: 52, fontWeight: "800", marginVertical: 8 }}>{fmtTimer(displayRem)}</Text>
+        <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
+          <Btn
+            variant="primary"
+            label={room?.timer?.status === "running" ? "Pause" : "Start"}
+            onPress={() => act(room?.timer?.status === "running" ? "pause" : "start")}
+            style={{ flex: 1 }}
+          />
+          <Btn label="25m Work" onPress={() => act("reset", { mode: "work", durationSec: 1500 })} />
+          <Btn label="5m Break" onPress={() => act("reset", { mode: "break", durationSec: 300 })} />
+        </View>
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+          {["🔥", "👏", "⚡", "☕"].map((emoji) => (
+            <Btn key={emoji} label={emoji} onPress={() => act("react", { emoji })} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
+          ))}
+        </View>
+      </Card>
+
+      {(room?.reactions?.length || 0) > 0 && (
+        <Card>
+          <Text style={{ color: theme.text, fontSize: 13 }}>
+            {room.reactions.slice(-4).map((r: any) => `${r.from}: ${r.emoji}`).join("   ")}
+          </Text>
+        </Card>
+      )}
+
+      <Card>
+        <SectionTitle title={`Members (${room?.memberList?.length || 0})`} />
+        {(room?.memberList || []).map((m: any) => (
+          <View key={m.id} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 }}>
+            <Text style={{ color: theme.text, fontWeight: "600" }}>{m.name}</Text>
+            <Text style={{ color: theme.muted, fontSize: 12.5 }}>{m.task || "Focusing"}</Text>
+          </View>
+        ))}
+        <Btn
+          label="Leave Room"
+          variant="danger"
+          onPress={async () => { await act("leave"); setActiveCode(null); setRoom(null); }}
+          style={{ marginTop: 12 }}
+        />
+      </Card>
+    </ScrollView>
+  );
+}
+
+const DAY_LABELS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function TimetablesScreen() {
+  const { theme } = useApp();
+  const [items, setItems] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [tt, su] = await Promise.all([api("/api/timetables"), api("/api/subjects")]);
+      setItems(tt.timetables || []);
+      setSubjects(su.subjects || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const generateQuick = async () => {
+    if (!subjects.length) {
+      Alert.alert("No subjects", "Add at least one subject in the Sprint/Subjects tab first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/timetables", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Plan ${new Date().toLocaleDateString()}`,
+          save: true,
+          config: {
+            days: [1, 2, 3, 4, 5, 6],
+            startHour: 8,
+            endHour: 20,
+            sessionMin: 50,
+            breakMin: 10,
+            longBreakMin: 20,
+            intensity: "balanced",
+            subjects: subjects.map((s) => ({
+              id: s.id, name: s.name, color: s.color, weeklyMinutes: Math.max(60, s.target_minutes || 180),
+            })),
+          },
+        }),
+      });
+      await load();
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not generate timetable");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+    >
+      <Btn label="Auto-Generate Weekly Timetable" variant="primary" busy={busy} onPress={generateQuick} />
+      {items.map((tt) => (
+        <Card key={tt.id}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>{tt.name}</Text>
+            <Btn
+              label="Delete"
+              variant="danger"
+              onPress={async () => { await api(`/api/timetables/${tt.id}`, { method: "DELETE" }); load(); }}
+              style={{ paddingVertical: 5, paddingHorizontal: 10 }}
+              textStyle={{ fontSize: 11.5 }}
+            />
+          </View>
+          {(tt.slots || []).filter((sl: any) => sl.type === "study").slice(0, 14).map((sl: any, i: number) => {
+            const sObj = subjects.find((x) => x.id === sl.subjectId);
+            return (
+              <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>{DAY_LABELS[sl.day]} · {sl.start}–{sl.end}</Text>
+                <Text style={{ color: theme.text, fontWeight: "600", fontSize: 12.5 }}>{sObj?.name || "Study"}</Text>
+              </View>
+            );
+          })}
+        </Card>
+      ))}
+    </ScrollView>
+  );
+}

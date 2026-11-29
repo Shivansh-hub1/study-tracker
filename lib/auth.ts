@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getDb } from "./db";
 
 const SECRET = new TextEncoder().encode(
@@ -33,7 +33,8 @@ export async function verifyToken(token: string): Promise<number | null> {
 }
 
 export async function getSessionUser(): Promise<AuthUser | null> {
-  const token = cookies().get(COOKIE)?.value;
+  const bearer = headers().get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+  const token = cookies().get(COOKIE)?.value || bearer;
   if (!token) return null;
   const uid = await verifyToken(token);
   if (!uid) return null;

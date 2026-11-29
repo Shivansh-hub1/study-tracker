@@ -36,12 +36,13 @@ export async function POST(req: NextRequest) {
     new Date().toISOString()
   );
   await ensureSettings(db, info.lastInsertRowid);
-  setAuthCookie(await signToken(info.lastInsertRowid));
+  const token = await signToken(info.lastInsertRowid);
+  setAuthCookie(token);
   // welcome email (no-op when SMTP not configured; never blocks signup on failure)
   try {
     await sendWelcome(em, nm);
   } catch (e) {
     console.error("welcome email failed", e);
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, token });
 }

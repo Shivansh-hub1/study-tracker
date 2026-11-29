@@ -1,0 +1,282 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
+import { Ionicons } from "@expo/vector-icons";
+import { useApp } from "../context";
+import { api, OfflineSessionPayload, queueSessionOffline } from "../api";
+import { fmtTimer } from "../theme";
+import { Btn, Card, Chip } from "../ui";
+
+type Mode = "pomodoro" | "timer" | "stopwatch";
+type Phase = "work" | "short" | "long";
+
+export function TimerScreen() {
+  const nav = useNavigation<any>();
+  const { theme, refreshQueued } = useApp();
+
+  const [subjects, setSubjects] = useState<any[]>([]);
+  const [subjectId, setSubjectId] = useState<number | null>(null);
+  const [topic, setTopic] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const [pomoCfg, setPomoCfg] = useState({ work: 25, short: 5, long: 15, rounds: 4, autoNext: true });
+  const [mode, setMode] = useState<Mode>("pomodoro");
+  const [phase, setPhase] = useState<Phase>("work");
+  const [round, setRound] = useState(1);
+  const [customMin, setCustomMin] = useState("25");
+
+  const [running, setRunning] = useState(false);
+  const [sec, setSec] = useState(25 * 60); // remaining (pomodoro/timer) or elapsed (stopwatch)
+  const [saving, setSaving] = useState(false);
+
+  const startedAtRef = useRef<number | null>(null);
+  const anchorTimeRef = useRef<number>(0);
+  const anchorSecRef = useRef<number>(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      Promise.all([api("/api/subjects"), api("/api/settings")]).then(([su, se]) => {
+        setSubjects(su.subjects || []);
+        const s = se.settings;
+        if (s) {
+          const cfg = {
+            work: s.pomo_work || 25,
+            short: s.pomo_short || 5,
+            long: s.pomo_long || 15,
+            rounds: s.pomo_rounds || 4,
+            autoNext: s.auto_next === 1,
+          };
+          setPomoCfg(cfg);
+          if (!running && mode === "pomodoro" && phase === "work") {
+            setSec(cfg.work * 60);
+          }
+        }
+      }).catch(() => {});
+    }, [running, mode, phase])
+  );
+
+  const phaseDuration = useCallback((p: Phase) => {
+    return (p === "work" ? pomoCfg.work : p === "short" ? pomoCfg.short : pomoCfg.long) * 60;
+  }, [pomoCfg]);
+
+  const computeTick = useCallback(() => {
+    if (!running) return;
+    const elapsedSinceAnchor = Math.floor((Date.now() - anchorTimeRef.current) / 1000);
+    if (mode === "stopwatch") {
+      setSec(anchorSecRef.current + elapsedSinceAnchor);
+      return;
+    }
+    const rem = Math.max(0, anchorSecRef.current - elapsedSinceAnchor);
+    setSec(rem);
+    if (rem === 0) {
+      setRunning(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (mode === "pomodoro") {
+        if (phase === "work") {
+          const dur = phaseDuration("work");
+          logSession(dur);
+          const nextPhase: Phase = round >= pomoCfg.rounds ? "long" : "short";
+          setPhase(nextPhase);
+          const nextDur = phaseDuration(nextPhase);
+          setSec(nextDur);
+          if (nextPhase === "long") setRound(1);
+          else setRound((r) => r + 1);
+          if (pomoCfg.autoNext) startWithSec(nextDur);
+        } else {
+          setPhase("work");
+          const wDur = phaseDuration("work");
+          setSec(wDur);
+          if (pomoCfg.autoNext) startWithSec(wDur);
+        }
+      } else {
+        logSession(Math.max(60, (parseInt(customMin, 10) || 25) * 60));
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, mode, phase, round, pomoCfg, customMin]);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(computeTick, 500);
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") computeTick();
+    });
+    return () => { clearInterval(id); sub.remove(); };
+  }, [running, computeTick]);
+
+  const startWithSec = (initialSec: number) => {
+    startedAtRef.current ??= Date.now();
+    anchorTimeRef.current = Date.now();
+    anchorSecRef.current = initialSec;
+    setRunning(true);
+  };
+
+  const toggleRun = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (running) {
+      computeTick();
+      setRunning(false);
+    } else {
+      startWithSec(sec);
+    }
+  };
+
+  const resetTimer = (targetMode = mode, targetPhase = phase, customM = customMin) => {
+    setRunning(false);
+    startedAtRef.current = null;
+    if (targetMode === "stopwatch") setSec(0);
+    else if (targetMode === "timer") setSec(Math.max(1, parseInt(customM, 10) || 25) * 60);
+    else setSec(phaseDuration(targetPhase));
+  };
+
+  const switchMode = (m: Mode) => {
+    setMode(m);
+    if (m === "pomodoro") setPhase("work");
+    resetTimer(m, "work", customMin);
+  };
+
+  const logSession = async (overrideSec?: number) => {
+    let durSec = overrideSec ?? 0;
+    if (!durSec) {
+      if (mode === "stopwatch") durSec = sec;
+      else if (mode === "timer") durSec = Math.max(0, (parseInt(customMin, 10) || 25) * 60 - sec);
+      else durSec = phase === "work" ? Math.max(0, phaseDuration("work") - sec) : 0;
+    }
+    if (durSec < 10) {
+      Alert.alert("Too short", "Focus at least 10 seconds before logging a session.");
+      return;
+    }
+    setSaving(true);
+    const ended = new Date();
+    const started = new Date(ended.getTime() - durSec * 1000);
+    const payload: OfflineSessionPayload = {
+      subject_id: subjectId,
+      type: mode,
+      started_at: started.toISOString(),
+      ended_at: ended.toISOString(),
+      duration_sec: durSec,
+      notes: notes.trim(),
+      topic: topic.trim(),
+    };
+    try {
+      await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      Alert.alert("Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
+      setNotes("");
+      if (!overrideSec) resetTimer();
+    } catch (e: any) {
+      if (/Network|fetch|5\d\d|timeout/i.test(e?.message || "")) {
+        await queueSessionOffline(payload);
+        await refreshQueued();
+        Alert.alert("Saved Offline", "No connection — queued locally and will auto-sync later.");
+        if (!overrideSec) resetTimer();
+      } else {
+        Alert.alert("Could not save", e?.message || "Unknown error");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <Text style={{ color: theme.text, fontSize: 22, fontWeight: "800" }}>Focus Timer</Text>
+          <TouchableOpacity
+            onPress={() => nav.navigate("More", { screen: "Room" })}
+            style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 11 }}
+          >
+            <Ionicons name="people" size={14} color={theme.accent} />
+            <Text style={{ color: theme.text, fontSize: 12.5, fontWeight: "700" }}>Study Room</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Chip label="Pomodoro" active={mode === "pomodoro"} onPress={() => switchMode("pomodoro")} />
+          <Chip label="Countdown" active={mode === "timer"} onPress={() => switchMode("timer")} />
+          <Chip label="Stopwatch" active={mode === "stopwatch"} onPress={() => switchMode("stopwatch")} />
+        </View>
+
+        <Card style={{ alignItems: "center", paddingVertical: 24 }}>
+          {mode === "pomodoro" && (
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+              {(["work", "short", "long"] as Phase[]).map((p) => (
+                <Chip
+                  key={p}
+                  label={p === "work" ? `Work (${pomoCfg.work}m)` : p === "short" ? `Short (${pomoCfg.short}m)` : `Long (${pomoCfg.long}m)`}
+                  active={phase === p}
+                  onPress={() => { setPhase(p); resetTimer("pomodoro", p); }}
+                />
+              ))}
+            </View>
+          )}
+
+          {mode === "timer" && !running && (
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 14, flexWrap: "wrap", justifyContent: "center" }}>
+              {["15", "25", "45", "60", "90"].map((m) => (
+                <Chip key={m} label={`${m}m`} active={customMin === m} onPress={() => { setCustomMin(m); resetTimer("timer", phase, m); }} />
+              ))}
+            </View>
+          )}
+
+          <Text style={{ color: theme.text, fontSize: 58, fontWeight: "800", fontVariant: ["tabular-nums"] }}>
+            {fmtTimer(sec)}
+          </Text>
+          {mode === "pomodoro" && (
+            <Text style={{ color: theme.muted, fontSize: 13, marginTop: 4 }}>
+              Round {round} of {pomoCfg.rounds} · {phase === "work" ? "Deep Focus" : "Break"}
+            </Text>
+          )}
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 20, width: "100%" }}>
+            <Btn
+              variant="primary"
+              label={running ? "Pause" : "Start"}
+              icon={<Ionicons name={running ? "pause" : "play"} size={16} color="#fff" />}
+              onPress={toggleRun}
+              style={{ flex: 2 }}
+            />
+            <Btn label="Reset" onPress={() => resetTimer()} style={{ flex: 1 }} />
+          </View>
+          <Btn
+            label="Finish & Save Session"
+            busy={saving}
+            onPress={() => logSession()}
+            style={{ marginTop: 10, width: "100%" }}
+          />
+        </Card>
+
+        <Card>
+          <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14, marginBottom: 8 }}>Subject</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+            <Chip label="General" active={subjectId === null} onPress={() => setSubjectId(null)} />
+            {subjects.map((s) => (
+              <Chip key={s.id} label={s.name} color={s.color} active={subjectId === s.id} onPress={() => setSubjectId(s.id)} />
+            ))}
+          </ScrollView>
+
+          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 12, marginBottom: 4 }}>Topic (optional)</Text>
+          <TextInput
+            value={topic}
+            onChangeText={setTopic}
+            placeholder="e.g. Dynamic Programming"
+            placeholderTextColor={theme.muted}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 10, color: theme.text }}
+          />
+
+          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 10, marginBottom: 4 }}>Session notes</Text>
+          <TextInput
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="What did you cover?"
+            placeholderTextColor={theme.muted}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 10, color: theme.text }}
+          />
+        </Card>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

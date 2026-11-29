@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
   }
   db.run("UPDATE users SET last_active_at = ? WHERE id = ?", new Date().toISOString(), user.id).catch(() => {});
-  setAuthCookie(await signToken(user.id));
-  return NextResponse.json({ ok: true });
+  const token = await signToken(user.id);
+  setAuthCookie(token);
+  return NextResponse.json({ ok: true, token });
 }

@@ -19,7 +19,8 @@ export async function middleware(req: NextRequest) {
 
   // Auth pages: if already signed in, go straight to the app
   if (AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
-    const token = req.cookies.get("st_token")?.value;
+    const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+  const token = req.cookies.get("st_token")?.value || bearer;
     let valid = false;
     if (token) {
       try { await jwtVerify(token, SECRET); valid = true; } catch { valid = false; }
@@ -71,7 +72,8 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = req.cookies.get("st_token")?.value;
+  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+  const token = req.cookies.get("st_token")?.value || bearer;
   let valid = false;
   if (token) {
     try {
