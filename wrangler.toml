@@ -17,4 +17,4 @@ type = "Data"
 globs = ["**/*.bin"]
 
 [triggers]
-crons = ["0,30 * * * *", "30 14 * * 0"]
+crons = ["0,30 * * * *", "30 14 * * SUN"]

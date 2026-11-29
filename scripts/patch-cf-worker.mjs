@@ -38,12 +38,13 @@ export function patchWorkerSource(src) {
 
   let cronAttached = false;
   if (!code.includes(".scheduled=")) {
-    const expRe = /export\s*\{\s*([A-Za-z0-9_$]+)\s+as\s+default\s*\}\s*;?\s*$/;
-    const expMatch = code.match(expRe);
-    if (expMatch) {
-      const id = expMatch[1];
-      const sched = `${id}.scheduled=async(event,env,ctx)=>{const p=event.cron==="30 14 * * 0"?"/api/cron/weekly-digest":"/api/cron/daily-email";const h=env.CRON_SECRET?{authorization:"Bearer "+env.CRON_SECRET}:{};const r=await ${id}.fetch(new Request("https://tracker.devshivansh.in"+p,{headers:h}),env,ctx);if(!r.ok)throw new Error("Cron "+p+" failed: "+r.status)};`;
-      code = code.replace(expRe, sched + expMatch[0]);
+    const expRe = /export\s*\{\s*([A-Za-z0-9_$]+)\s+as\s+default\s*\}\s*;?/g;
+    let lastMatch = null;
+    for (const m of code.matchAll(expRe)) lastMatch = m;
+    if (lastMatch && lastMatch.index !== undefined) {
+      const id = lastMatch[1];
+      const sched = `${id}.scheduled=async(event,env,ctx)=>{const p=event.cron==="30 14 * * SUN"?"/api/cron/weekly-digest":"/api/cron/daily-email";const h=env.CRON_SECRET?{authorization:"Bearer "+env.CRON_SECRET}:{};const r=await ${id}.fetch(new Request("https://tracker.devshivansh.in"+p,{headers:h}),env,ctx);if(!r.ok)throw new Error("Cron "+p+" failed: "+r.status)};`;
+      code = code.slice(0, lastMatch.index) + sched + code.slice(lastMatch.index);
       cronAttached = true;
     }
   }
