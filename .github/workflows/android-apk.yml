@@ -10,6 +10,9 @@ on:
       - "lib/achievements.ts"
       - ".github/workflows/android-apk.yml"
 
+permissions:
+  contents: write
+
 jobs:
   android-apk:
     runs-on: ubuntu-latest
@@ -27,7 +30,15 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Configure pre-installed Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+          fi
 
       - name: Install mobile dependencies
         working-directory: mobile
@@ -35,14 +46,29 @@ jobs:
 
       - name: Prebuild Android project
         working-directory: mobile
-        run: npx expo prebuild --platform android --non-interactive
+        run: npx expo prebuild --platform android --no-install
 
-      - name: Build Android APK
+      - name: Build standalone Android APK
         working-directory: mobile/android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: FocusFlow-Android-APK
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish direct-download APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk FocusFlow-Android.apk
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest FocusFlow-Android.apk --clobber
+          else
+            gh release create android-latest FocusFlow-Android.apk \
+              --title "FocusFlow Android APK (Latest)" \
+              --notes "Latest standalone Android APK build for FocusFlow"
+          fi
