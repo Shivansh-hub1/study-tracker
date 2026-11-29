@@ -82,7 +82,9 @@ const SCHEMA = [
     freeze_week TEXT NOT NULL DEFAULT '',
     sprint_active_day INTEGER NOT NULL DEFAULT 1,
     sprint_mode TEXT NOT NULL DEFAULT 'standard',
-    daily_target_min INTEGER NOT NULL DEFAULT 120
+    daily_target_min INTEGER NOT NULL DEFAULT 120,
+    daily_email_time TEXT NOT NULL DEFAULT '19:00',
+    last_daily_email_day TEXT NOT NULL DEFAULT ''
   )`,
   `CREATE TABLE IF NOT EXISTS sprint_tasks (
     user_id INTEGER NOT NULL,
@@ -268,7 +270,11 @@ async function runMigrations(db: DB, v: number) {
     try { await db.run("ALTER TABLE settings ADD COLUMN sprint_mode TEXT NOT NULL DEFAULT 'standard'"); } catch {}
     try { await db.run("ALTER TABLE settings ADD COLUMN daily_target_min INTEGER NOT NULL DEFAULT 120"); } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '7')");
+  if (v < 8) {
+    try { await db.run("ALTER TABLE settings ADD COLUMN daily_email_time TEXT NOT NULL DEFAULT '19:00'"); } catch {}
+    try { await db.run("ALTER TABLE settings ADD COLUMN last_daily_email_day TEXT NOT NULL DEFAULT ''"); } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '8')");
 }
 
 async function migrateIfNeeded(db: DB) {

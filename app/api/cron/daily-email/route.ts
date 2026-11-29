@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getUserEmailContext } from "@/lib/email-ctx";
+import { getUserEmailContext, istDateKey, istMinutesOfDay, parseTimeMinutes } from "@/lib/email-ctx";
 import { sendDaily } from "@/lib/mailer";
 import { sendPushToUser } from "@/lib/push";
 
@@ -9,12 +9,12 @@ export const runtime = "edge";
 export const maxDuration = 60;
 
 /*
- * Daily email — runs 19:00 IST (13:30 UTC) via Vercel cron.
+ * Daily email — runs every 30 min; sends once per day when user's daily_email_time (IST) is reached.
  * For every recently-active user (excluding admin opt-outs):
  *   - studied today  → progress email (streak safe)
  *   - streak > 0, nothing today → "streak breaks tonight" warning
  *   - no streak & nothing today → skipped (no spam)
- * Protect with CRON_SECRET env — Vercel sends it automatically.
+ * Protect with CRON_SECRET env — Vercel / Cloudflare scheduled handler sends it automatically.
  */
 
 export async function GET(req: NextRequest) {
@@ -29,16 +29,21 @@ export async function GET(req: NextRequest) {
 
   const db = await getDb();
   const now = new Date();
+  const todayK = istDateKey(now);
+  const nowMin = istMinutesOfDay(now);
   const activeCutoff = new Date(now.getTime() - 14 * 86400000).toISOString();
 
   // recently active users only (logged in within 14 days), emails not disabled
   const users = (await db.all(
-    `SELECT id FROM users
-     WHERE emails_opt_out = 0
-       AND last_active_at IS NOT NULL AND last_active_at >= ?
-     ORDER BY id`,
+    `SELECT u.id, COALESCE(s.daily_email_time, '19:00') as daily_email_time,
+            COALESCE(s.last_daily_email_day, '') as last_daily_email_day
+     FROM users u
+     LEFT JOIN settings s ON s.user_id = u.id
+     WHERE u.emails_opt_out = 0
+       AND u.last_active_at IS NOT NULL AND u.last_active_at >= ?
+     ORDER BY u.id`,
     activeCutoff
-  )) as Array<{ id: number }>;
+  )) as Array<{ id: number; daily_email_time: string; last_daily_email_day: string }>;
 
   let sent = 0;
   let skipped = 0;
@@ -46,7 +51,11 @@ export async function GET(req: NextRequest) {
   const atRisk: Array<{ id: number; streak: number }> = [];
 
   // one pass: fetch each user's stats once, reuse for email + push decision
-  for (const { id } of users) {
+  for (const { id, daily_email_time, last_daily_email_day } of users) {
+    if (last_daily_email_day === todayK || nowMin < parseTimeMinutes(daily_email_time)) {
+      skipped++;
+      continue;
+    }
     try {
       const ctx = await getUserEmailContext(db, id);
       if (!ctx) { skipped++; continue; }
@@ -67,8 +76,14 @@ export async function GET(req: NextRequest) {
         frozenToday: ctx.frozenToday,
         freezeStock: ctx.freezeStock,
       });
-      if (ok) sent++;
-      else skipped++;
+      if (ok) {
+        sent++;
+        await db.run(
+          `INSERT INTO settings (user_id, last_daily_email_day) VALUES (?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET last_daily_email_day = excluded.last_daily_email_day`,
+          id, todayK
+        );
+      } else skipped++;
     } catch (e: any) {
       errors.push(`user ${id}: ${e?.message || "failed"}`);
     }

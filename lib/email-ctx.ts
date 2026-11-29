@@ -9,6 +9,14 @@ import type { DB } from "@/lib/db";
 const IST_OFFSET_MIN = 330; // app audience is IST; per-user tz is a future refinement
 
 function pad(n: number) { return String(n).padStart(2, "0"); }
+export function istMinutesOfDay(d: Date): number {
+  const ist = new Date(d.getTime() + IST_OFFSET_MIN * 60000);
+  return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+export function parseTimeMinutes(hhmm: string | null | undefined, fallbackMin = 19 * 60): number {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || "").trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : fallbackMin;
+}
 export function istDateKey(d: Date): string {
   const ist = new Date(d.getTime() + IST_OFFSET_MIN * 60000);
   return `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())}`;

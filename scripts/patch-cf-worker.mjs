@@ -4,47 +4,61 @@ import fs from "node:fs";
 import path from "node:path";
 
 export function patchWorkerSource(src) {
+  let code = src;
+  let patched = false;
   const target = '"/":{type:"override",path:"/_next/static/not-found.txt"';
-  const start = src.indexOf(target);
-  if (start === -1) return { patched: false, code: src };
+  const start = code.indexOf(target);
 
-  const openBrace = src.indexOf("{", start);
-  let depth = 0;
-  let quote = null;
-  let end = -1;
+  if (start !== -1) {
+    const openBrace = code.indexOf("{", start);
+    let depth = 0;
+    let quote = null;
+    let end = -1;
 
-  for (let i = openBrace; i < src.length; i++) {
-    const ch = src[i];
-    if (quote) {
-      if (ch === "\\") { i++; continue; }
-      if (ch === quote) quote = null;
-      continue;
+    for (let i = openBrace; i < code.length; i++) {
+      const ch = code[i];
+      if (quote) {
+        if (ch === "\\") { i++; continue; }
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) { end = i; break; }
     }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === "{") depth++;
-    else if (ch === "}" && --depth === 0) { end = i; break; }
+
+    if (end === -1) throw new Error("Unbalanced braces while patching '/' route");
+
+    const rscMatch = code.match(/"\/index\.rsc":\{type:"function",entrypoint:"([^"]+)"\}/);
+    const entrypoint = rscMatch?.[1] || "__next-on-pages-dist__/functions/index.func.js";
+    const replacement = `"/":{type:"function",entrypoint:${JSON.stringify(entrypoint)}}`;
+    code = code.slice(0, start) + replacement + code.slice(end + 1);
+    patched = true;
   }
 
-  if (end === -1) throw new Error("Unbalanced braces while patching '/' route");
+  let cronAttached = false;
+  if (!code.includes(".scheduled=")) {
+    const expRe = /export\s*\{\s*([A-Za-z0-9_$]+)\s+as\s+default\s*\}\s*;?\s*$/;
+    const expMatch = code.match(expRe);
+    if (expMatch) {
+      const id = expMatch[1];
+      const sched = `${id}.scheduled=async(event,env,ctx)=>{const p=event.cron==="30 14 * * 0"?"/api/cron/weekly-digest":"/api/cron/daily-email";const h=env.CRON_SECRET?{authorization:"Bearer "+env.CRON_SECRET}:{};const r=await ${id}.fetch(new Request("https://tracker.devshivansh.in"+p,{headers:h}),env,ctx);if(!r.ok)throw new Error("Cron "+p+" failed: "+r.status)};`;
+      code = code.replace(expRe, sched + expMatch[0]);
+      cronAttached = true;
+    }
+  }
 
-  const rscMatch = src.match(/"\/index\.rsc":\{type:"function",entrypoint:"([^"]+)"\}/);
-  const entrypoint = rscMatch?.[1] || "__next-on-pages-dist__/functions/index.func.js";
-  const replacement = `"/":{type:"function",entrypoint:${JSON.stringify(entrypoint)}}`;
-
-  return {
-    patched: true,
-    code: src.slice(0, start) + replacement + src.slice(end + 1),
-  };
+  return { patched, cronAttached, code };
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}` || process.argv[1]?.endsWith("patch-cf-worker.mjs")) {
   const staticDir = path.resolve(".vercel/output/static");
   const workerPath = path.join(staticDir, "_worker.js/index.js");
   const orig = fs.readFileSync(workerPath, "utf8");
-  const { patched, code } = patchWorkerSource(orig);
-  if (patched) {
+  const { patched, cronAttached, code } = patchWorkerSource(orig);
+  if (patched || cronAttached) {
     fs.writeFileSync(workerPath, code);
   }
-  console.log(`patch-cf-worker: patched / = ${patched}`);
+  console.log(`patch-cf-worker: patched / = ${patched}, cronAttached = ${cronAttached}`);
   fs.writeFileSync(path.join(staticDir, ".assetsignore"), "_worker.js\n");
 }

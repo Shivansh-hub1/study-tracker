@@ -131,6 +131,8 @@ export default function SettingsPage() {
   const [long, setLong] = useState("15");
   const [rounds, setRounds] = useState("4");
   const [autoNext, setAutoNext] = useState(true);
+  const [emailTime, setEmailTime] = useState("19:00");
+  const [emailBusy, setEmailBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -140,8 +142,37 @@ export default function SettingsPage() {
       setLong(String(s.pomo_long));
       setRounds(String(s.pomo_rounds));
       setAutoNext(s.auto_next === 1);
+      if (s.daily_email_time) setEmailTime(s.daily_email_time);
     }
   }, [s]);
+
+  const EMAIL_SLOTS = Array.from({ length: 48 }, (_, i) => {
+    const h = Math.floor(i / 2);
+    const m = i % 2 ? "30" : "00";
+    const val = `${String(h).padStart(2, "0")}:${m}`;
+    const h12 = h % 12 || 12;
+    const ampm = h < 12 ? "AM" : "PM";
+    return { val, label: `${h12}:${m} ${ampm} IST` };
+  });
+
+  const saveEmailTime = async () => {
+    setEmailBusy(true);
+    const prev = s;
+    setData({ settings: { ...s, daily_email_time: emailTime } } as any);
+    try {
+      const { settings } = await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ daily_email_time: emailTime }),
+      });
+      setData({ settings } as any);
+      playSound("success");
+      toast("Daily email time saved", "success");
+    } catch (e: any) {
+      setData({ settings: prev } as any);
+      toast(e.message, "error");
+    }
+    setEmailBusy(false);
+  };
 
   const savePomo = async () => {
     setBusy(true);
@@ -350,8 +381,26 @@ export default function SettingsPage() {
       <div className="card">
         <h2 style={{ fontSize: 15, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}><Bell size={16} /> Streak reminders</h2>
         <p style={{ fontSize: 13, color: "var(--muted)", margin: "0 0 12px" }}>
-          A push notification at 7pm when your streak is about to break. Works best on Android Chrome / installed PWA (iOS needs the app added to Home Screen).
+          Daily progress recap or streak-risk warning via email, plus push notifications on supported browsers/PWAs.
         </p>
+        <div className="field" style={{ marginBottom: 14 }}>
+          <label className="label">Daily email time (IST)</label>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <select
+              className="input"
+              style={{ maxWidth: 190 }}
+              value={emailTime}
+              onChange={(e) => setEmailTime(e.target.value)}
+            >
+              {EMAIL_SLOTS.map((slot) => (
+                <option key={slot.val} value={slot.val}>{slot.label}</option>
+              ))}
+            </select>
+            <button className="btn btn-primary" disabled={emailBusy || (loading && !s)} onClick={saveEmailTime}>
+              <Save size={15} /> {emailBusy ? "Saving…" : "Save time"}
+            </button>
+          </div>
+        </div>
         {pushStatus === "checking" ? (
           <button className="btn" disabled>Checking…</button>
         ) : pushStatus === "unsupported" ? (
