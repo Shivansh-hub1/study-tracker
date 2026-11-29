@@ -27,6 +27,7 @@ interface AppContextValue {
   flair: FlairState;
   setFlair: (patch: Partial<FlairState>) => void;
   features: { habits: boolean; planner: boolean; smartPlan: boolean };
+  refreshFeatures: () => Promise<void>;
   queuedCount: number;
   refreshQueued: () => Promise<void>;
   syncOffline: () => Promise<number>;
@@ -77,6 +78,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return res.synced;
   }, []);
 
+  const refreshFeatures = useCallback(async () => {
+    try {
+      const feat = await api<{ habits: boolean; planner: boolean; smartPlan: boolean }>("/api/features");
+      setFeatures(feat);
+    } catch {}
+  }, []);
+
   const refreshUser = useCallback(async () => {
     const res = await api<{ user: AuthUser }>("/api/auth/me");
     setUser(res.user);
@@ -94,10 +102,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {}
 
-      try {
-        const feat = await api<{ habits: boolean; planner: boolean; smartPlan: boolean }>("/api/features");
-        setFeatures(feat);
-      } catch {}
+      await refreshFeatures();
 
       await refreshQueued();
       const tok = await getToken();
@@ -111,7 +116,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setBooting(false);
     })();
-  }, [refreshQueued, refreshUser, syncOffline]);
+  }, [refreshFeatures, refreshQueued, refreshUser, syncOffline]);
 
   const login = async (email: string, password: string) => {
     const res = await api<{ ok: boolean; token?: string }>("/api/auth/login", {
@@ -149,6 +154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         flair,
         setFlair,
         features,
+        refreshFeatures,
         queuedCount,
         refreshQueued,
         syncOffline,

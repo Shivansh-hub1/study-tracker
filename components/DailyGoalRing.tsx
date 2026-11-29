@@ -10,6 +10,7 @@ const PRESETS = [60, 90, 120, 180, 240, 300, 360];
 
 export default function DailyGoalRing() {
   const { data: dashData } = useFetch("/api/dashboard");
+  const { data: settingsData } = useFetch("/api/settings");
   const { toast } = useToast();
   const [targetMin, setTargetMin] = useState(120);
   const [open, setOpen] = useState(false);
@@ -18,6 +19,11 @@ export default function DailyGoalRing() {
   const todayMin = Math.round(Number(dashData?.stats?.todayMin ?? 0));
 
   useEffect(() => {
+    const serverTarget = settingsData?.settings?.daily_target_min;
+    if (serverTarget > 0) {
+      setTargetMin(serverTarget);
+      return;
+    }
     try {
       const stored = localStorage.getItem("ff_daily_target_min");
       if (stored) {
@@ -25,7 +31,7 @@ export default function DailyGoalRing() {
         if (parsed > 0) setTargetMin(parsed);
       }
     } catch {}
-  }, []);
+  }, [settingsData]);
 
   const pct = Math.min(1, Math.max(0, todayMin / Math.max(1, targetMin)));
   const isDone = todayMin >= targetMin;
@@ -40,7 +46,7 @@ export default function DailyGoalRing() {
     setTargetMin(val);
     try {
       localStorage.setItem("ff_daily_target_min", String(val));
-      await api("/api/tasks", { method: "PATCH", body: JSON.stringify({ dailyTargetMin: val }) });
+      await api("/api/settings", { method: "PATCH", body: JSON.stringify({ dailyTargetMin: val }) });
       playSound("pop");
       toast(`Daily target set to ${val} minutes (${Math.round((val / 60) * 10) / 10}h)`, "success");
     } catch {}

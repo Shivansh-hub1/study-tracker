@@ -17,13 +17,12 @@ import { useFetch, api } from "@/lib/client";
 import {
   LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, RotateCcw, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, History,
-  Trophy, Users, CheckSquare,
+  Trophy, Users,
 } from "lucide-react";
 import DailyGoalRing from "./DailyGoalRing";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/tasks", label: "Daily Tasks", icon: CheckSquare },
   { href: "/timer", label: "Focus Timers", icon: Timer },
   { href: "/room", label: "Study Room", icon: Users },
   { href: "/subjects", label: "Subjects", icon: BookOpen },

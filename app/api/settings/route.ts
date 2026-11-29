@@ -43,8 +43,12 @@ export async function PATCH(req: NextRequest) {
     }
     emailTime = t;
   }
+  let dailyTarget = cur?.daily_target_min ?? 120;
+  if (b.dailyTargetMin !== undefined || b.daily_target_min !== undefined) {
+    dailyTarget = clamp(b.dailyTargetMin ?? b.daily_target_min, 15, 720, 120);
+  }
   await db.run(
-    "UPDATE settings SET pomo_work = ?, pomo_short = ?, pomo_long = ?, pomo_rounds = ?, auto_next = ?, week_start = ?, daily_email_time = ? WHERE user_id = ?",
+    "UPDATE settings SET pomo_work = ?, pomo_short = ?, pomo_long = ?, pomo_rounds = ?, auto_next = ?, week_start = ?, daily_email_time = ?, daily_target_min = ? WHERE user_id = ?",
     b.pomo_work !== undefined ? clamp(b.pomo_work, 5, 180, 25) : (cur?.pomo_work ?? 25),
     b.pomo_short !== undefined ? clamp(b.pomo_short, 1, 60, 5) : (cur?.pomo_short ?? 5),
     b.pomo_long !== undefined ? clamp(b.pomo_long, 5, 120, 15) : (cur?.pomo_long ?? 15),
@@ -52,6 +56,7 @@ export async function PATCH(req: NextRequest) {
     b.auto_next !== undefined ? (b.auto_next ? 1 : 0) : (cur?.auto_next ?? 1),
     b.week_start !== undefined ? (b.week_start === 0 ? 0 : 1) : (cur?.week_start ?? 1),
     emailTime,
+    dailyTarget,
     user.id
   );
   return NextResponse.json({ settings: await db.get("SELECT * FROM settings WHERE user_id = ?", user.id) });

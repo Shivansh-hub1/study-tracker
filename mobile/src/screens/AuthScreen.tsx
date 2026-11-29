@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
-import { Btn, Card } from "../ui";
+import { Btn, Card, SegmentedControl } from "../ui";
 
 export function AuthScreen() {
   const { theme, login, signup } = useApp();
@@ -38,92 +38,94 @@ export function AuthScreen() {
     }
   };
 
-  const inputStyle = {
-    backgroundColor: theme.surface,
-    borderColor: theme.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    color: theme.text,
-    fontSize: 15,
+  const inputBoxStyle = {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1,
+    borderRadius: 13, paddingHorizontal: 12, minHeight: 48,
   } as const;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}>
           <View style={{ alignItems: "center", marginBottom: 24 }}>
-            <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: theme.accent, alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
-              <Ionicons name="school" size={28} color="#fff" />
+            <View style={{
+              width: 60, height: 60, borderRadius: 18, backgroundColor: theme.accent,
+              alignItems: "center", justifyContent: "center", marginBottom: 14,
+              shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 12, elevation: 4,
+            }}>
+              <Ionicons name="school" size={30} color="#fff" />
             </View>
-            <Text style={{ color: theme.text, fontSize: 26, fontWeight: "800" }}>FocusFlow</Text>
-            <Text style={{ color: theme.muted, fontSize: 13.5, marginTop: 4 }}>Study tracker · DSA & WebDev · SM-2</Text>
+            <Text style={{ color: theme.text, fontSize: 28, fontWeight: "800", letterSpacing: -0.6 }}>FocusFlow</Text>
+            <Text style={{ color: theme.muted, fontSize: 13.5, marginTop: 4 }}>Focus timers · DSA & WebDev · Analytics</Text>
           </View>
 
-          <Card>
-            <View style={{ flexDirection: "row", gap: 6, marginBottom: 16, backgroundColor: theme.surface, padding: 4, borderRadius: 12 }}>
-              {(["login", "signup"] as const).map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  onPress={() => { setMode(m); setErr(null); setInfo(null); }}
-                  style={{
-                    flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: "center",
-                    backgroundColor: mode === m ? theme.accent : "transparent",
-                  }}
-                >
-                  <Text style={{ color: mode === m ? "#fff" : theme.muted, fontWeight: "700", fontSize: 13.5 }}>
-                    {m === "login" ? "Sign In" : "Create Account"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+          <Card elevated style={{ gap: 14 }}>
+            {mode !== "forgot" && (
+              <SegmentedControl
+                value={mode}
+                onChange={(m) => { setMode(m); setErr(null); setInfo(null); }}
+                options={[
+                  { id: "login", label: "Sign In" },
+                  { id: "signup", label: "Create Account" },
+                ]}
+              />
+            )}
 
             {err ? (
-              <View style={{ backgroundColor: "#ef44441f", borderColor: theme.danger, borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12 }}>
-                <Text style={{ color: theme.danger, fontSize: 13 }}>{err}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: `${theme.danger}1c`, borderColor: theme.danger, borderWidth: 1, borderRadius: 12, padding: 11 }}>
+                <Ionicons name="alert-circle" size={17} color={theme.danger} />
+                <Text style={{ color: theme.danger, fontSize: 13, flex: 1 }}>{err}</Text>
               </View>
             ) : null}
             {info ? (
-              <View style={{ backgroundColor: "#10b9811f", borderColor: theme.success, borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12 }}>
-                <Text style={{ color: theme.success, fontSize: 13 }}>{info}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: `${theme.success}1c`, borderColor: theme.success, borderWidth: 1, borderRadius: 12, padding: 11 }}>
+                <Ionicons name="checkmark-circle" size={17} color={theme.success} />
+                <Text style={{ color: theme.success, fontSize: 13, flex: 1 }}>{info}</Text>
               </View>
             ) : null}
 
             {mode === "signup" && (
-              <View style={{ marginBottom: 12 }}>
-                <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginBottom: 5 }}>Name</Text>
-                <TextInput value={name} onChangeText={setName} placeholder="Your name" placeholderTextColor={theme.muted} style={inputStyle} />
+              <View style={{ gap: 5 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600" }}>Name</Text>
+                <View style={inputBoxStyle}>
+                  <Ionicons name="person-outline" size={17} color={theme.muted} />
+                  <TextInput value={name} onChangeText={setName} placeholder="Your name" placeholderTextColor={theme.muted} style={{ flex: 1, color: theme.text, fontSize: 15, paddingVertical: 11 }} />
+                </View>
               </View>
             )}
 
-            <View style={{ marginBottom: 12 }}>
-              <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginBottom: 5 }}>Email</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                placeholder="you@example.com"
-                placeholderTextColor={theme.muted}
-                style={inputStyle}
-              />
+            <View style={{ gap: 5 }}>
+              <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600" }}>Email</Text>
+              <View style={inputBoxStyle}>
+                <Ionicons name="mail-outline" size={17} color={theme.muted} />
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  placeholder="you@example.com"
+                  placeholderTextColor={theme.muted}
+                  style={{ flex: 1, color: theme.text, fontSize: 15, paddingVertical: 11 }}
+                />
+              </View>
             </View>
 
             {mode !== "forgot" && (
-              <View style={{ marginBottom: 14 }}>
-                <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginBottom: 5 }}>Password</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", ...inputStyle, paddingVertical: 0 }}>
+              <View style={{ gap: 5 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600" }}>Password</Text>
+                <View style={inputBoxStyle}>
+                  <Ionicons name="lock-closed-outline" size={17} color={theme.muted} />
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
                     secureTextEntry={!showPw}
                     placeholder={mode === "signup" ? "Min 6 characters" : "Password"}
                     placeholderTextColor={theme.muted}
-                    style={{ flex: 1, paddingVertical: 11, color: theme.text, fontSize: 15 }}
+                    style={{ flex: 1, color: theme.text, fontSize: 15, paddingVertical: 11 }}
                   />
-                  <TouchableOpacity onPress={() => setShowPw(!showPw)} style={{ padding: 6 }}>
-                    <Ionicons name={showPw ? "eye-off" : "eye"} size={18} color={theme.muted} />
+                  <TouchableOpacity onPress={() => setShowPw(!showPw)} hitSlop={8} style={{ padding: 4 }}>
+                    <Ionicons name={showPw ? "eye-off-outline" : "eye-outline"} size={18} color={theme.muted} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -138,9 +140,9 @@ export function AuthScreen() {
 
             <TouchableOpacity
               onPress={() => { setMode(mode === "forgot" ? "login" : "forgot"); setErr(null); setInfo(null); }}
-              style={{ marginTop: 14, alignItems: "center" }}
+              style={{ paddingVertical: 6, alignItems: "center" }}
             >
-              <Text style={{ color: theme.accent, fontSize: 13, fontWeight: "600" }}>
+              <Text style={{ color: theme.accentText, fontSize: 13.5, fontWeight: "700" }}>
                 {mode === "forgot" ? "Back to Sign In" : "Forgot password?"}
               </Text>
             </TouchableOpacity>

@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api, OfflineSessionPayload, queueSessionOffline } from "../api";
-import { fmtTimer } from "../theme";
-import { Btn, Card, Chip } from "../ui";
+import { fmtTimer, TABULAR } from "../theme";
+import { BadgePill, Btn, Card, Chip, ScreenHeader, SegmentedControl } from "../ui";
 
 type Mode = "pomodoro" | "timer" | "stopwatch";
 type Phase = "work" | "short" | "long";
 
 export function TimerScreen() {
   const nav = useNavigation<any>();
+  const route = useRoute<any>();
   const { theme, refreshQueued } = useApp();
 
   const [subjects, setSubjects] = useState<any[]>([]);
@@ -28,7 +29,7 @@ export function TimerScreen() {
   const [customMin, setCustomMin] = useState("25");
 
   const [running, setRunning] = useState(false);
-  const [sec, setSec] = useState(25 * 60); // remaining (pomodoro/timer) or elapsed (stopwatch)
+  const [sec, setSec] = useState(25 * 60);
   const [saving, setSaving] = useState(false);
 
   const startedAtRef = useRef<number | null>(null);
@@ -37,6 +38,9 @@ export function TimerScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (route.params?.presetSubjectId !== undefined) {
+        setSubjectId(route.params.presetSubjectId);
+      }
       Promise.all([api("/api/subjects"), api("/api/settings")]).then(([su, se]) => {
         setSubjects(su.subjects || []);
         const s = se.settings;
@@ -49,12 +53,10 @@ export function TimerScreen() {
             autoNext: s.auto_next === 1,
           };
           setPomoCfg(cfg);
-          if (!running && mode === "pomodoro" && phase === "work") {
-            setSec(cfg.work * 60);
-          }
+          if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
         }
       }).catch(() => {});
-    }, [running, mode, phase])
+    }, [running, mode, phase, route.params?.presetSubjectId])
   );
 
   const phaseDuration = useCallback((p: Phase) => {
@@ -75,8 +77,7 @@ export function TimerScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (mode === "pomodoro") {
         if (phase === "work") {
-          const dur = phaseDuration("work");
-          logSession(dur);
+          logSession(phaseDuration("work"));
           const nextPhase: Phase = round >= pomoCfg.rounds ? "long" : "short";
           setPhase(nextPhase);
           const nextDur = phaseDuration(nextPhase);
@@ -180,33 +181,60 @@ export function TimerScreen() {
     }
   };
 
+  const activeSubject = subjects.find((s) => s.id === subjectId);
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-          <Text style={{ color: theme.text, fontSize: 22, fontWeight: "800" }}>Focus Timer</Text>
-          <TouchableOpacity
-            onPress={() => nav.navigate("More", { screen: "Room" })}
-            style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 11 }}
-          >
-            <Ionicons name="people" size={14} color={theme.accent} />
-            <Text style={{ color: theme.text, fontSize: 12.5, fontWeight: "700" }}>Study Room</Text>
-          </TouchableOpacity>
-        </View>
+        <ScreenHeader
+          title="Focus Timer"
+          subtitle={activeSubject ? `Subject: ${activeSubject.name}` : "All subjects · stays accurate in background"}
+          right={
+            <TouchableOpacity
+              onPress={() => nav.navigate("More", { screen: "Room" })}
+              activeOpacity={0.8}
+              style={{
+                height: 44, flexDirection: "row", alignItems: "center", gap: 6,
+                backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
+                borderRadius: 14, paddingHorizontal: 12,
+              }}
+            >
+              <Ionicons name="people-outline" size={16} color={theme.accentText} />
+              <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
+            </TouchableOpacity>
+          }
+        />
 
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Chip label="Pomodoro" active={mode === "pomodoro"} onPress={() => switchMode("pomodoro")} />
-          <Chip label="Countdown" active={mode === "timer"} onPress={() => switchMode("timer")} />
-          <Chip label="Stopwatch" active={mode === "stopwatch"} onPress={() => switchMode("stopwatch")} />
-        </View>
+        <SegmentedControl
+          value={mode}
+          onChange={switchMode}
+          options={[
+            { id: "pomodoro", label: "Pomodoro" },
+            { id: "timer", label: "Countdown" },
+            { id: "stopwatch", label: "Stopwatch" },
+          ]}
+        />
 
-        <Card style={{ alignItems: "center", paddingVertical: 24 }}>
+        <Card
+          elevated
+          style={{
+            alignItems: "center", paddingVertical: 24,
+            borderColor: running ? theme.accent : theme.border,
+          }}
+        >
+          <View style={{ marginBottom: 14 }}>
+            <BadgePill
+              label={running ? "Running" : mode === "pomodoro" ? (phase === "work" ? "Focus Block" : "Break") : "Ready"}
+              tone={running ? "success" : "accent"}
+            />
+          </View>
+
           {mode === "pomodoro" && (
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 16, flexWrap: "wrap", justifyContent: "center" }}>
               {(["work", "short", "long"] as Phase[]).map((p) => (
                 <Chip
                   key={p}
-                  label={p === "work" ? `Work (${pomoCfg.work}m)` : p === "short" ? `Short (${pomoCfg.short}m)` : `Long (${pomoCfg.long}m)`}
+                  label={p === "work" ? `Work ${pomoCfg.work}m` : p === "short" ? `Short ${pomoCfg.short}m` : `Long ${pomoCfg.long}m`}
                   active={phase === p}
                   onPress={() => { setPhase(p); resetTimer("pomodoro", p); }}
                 />
@@ -215,34 +243,48 @@ export function TimerScreen() {
           )}
 
           {mode === "timer" && !running && (
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 14, flexWrap: "wrap", justifyContent: "center" }}>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 16, flexWrap: "wrap", justifyContent: "center" }}>
               {["15", "25", "45", "60", "90"].map((m) => (
                 <Chip key={m} label={`${m}m`} active={customMin === m} onPress={() => { setCustomMin(m); resetTimer("timer", phase, m); }} />
               ))}
             </View>
           )}
 
-          <Text style={{ color: theme.text, fontSize: 58, fontWeight: "800", fontVariant: ["tabular-nums"] }}>
+          <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
             {fmtTimer(sec)}
           </Text>
+
           {mode === "pomodoro" && (
-            <Text style={{ color: theme.muted, fontSize: 13, marginTop: 4 }}>
-              Round {round} of {pomoCfg.rounds} · {phase === "work" ? "Deep Focus" : "Break"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
+              {Array.from({ length: pomoCfg.rounds }).map((_, idx) => (
+                <View
+                  key={idx}
+                  style={{
+                    width: 9, height: 9, borderRadius: 5,
+                    backgroundColor: idx < round ? theme.accent : theme.surfaceAlt,
+                    borderWidth: 1, borderColor: idx < round ? theme.accent : theme.border,
+                  }}
+                />
+              ))}
+              <Text style={{ color: theme.muted, fontSize: 12.5, marginLeft: 4 }}>
+                Round {round} of {pomoCfg.rounds}
+              </Text>
+            </View>
           )}
 
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 20, width: "100%" }}>
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%" }}>
             <Btn
               variant="primary"
               label={running ? "Pause" : "Start"}
-              icon={<Ionicons name={running ? "pause" : "play"} size={16} color="#fff" />}
+              icon={<Ionicons name={running ? "pause" : "play"} size={17} color="#fff" />}
               onPress={toggleRun}
               style={{ flex: 2 }}
             />
-            <Btn label="Reset" onPress={() => resetTimer()} style={{ flex: 1 }} />
+            <Btn label="Reset" icon={<Ionicons name="refresh" size={16} color={theme.text} />} onPress={() => resetTimer()} style={{ flex: 1 }} />
           </View>
           <Btn
             label="Finish & Save Session"
+            variant="tonal"
             busy={saving}
             onPress={() => logSession()}
             style={{ marginTop: 10, width: "100%" }}
@@ -250,30 +292,30 @@ export function TimerScreen() {
         </Card>
 
         <Card>
-          <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14, marginBottom: 8 }}>Subject</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+          <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, marginBottom: 10 }}>Session Tagging</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
             <Chip label="General" active={subjectId === null} onPress={() => setSubjectId(null)} />
             {subjects.map((s) => (
               <Chip key={s.id} label={s.name} color={s.color} active={subjectId === s.id} onPress={() => setSubjectId(s.id)} />
             ))}
           </ScrollView>
 
-          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 12, marginBottom: 4 }}>Topic (optional)</Text>
+          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 12, marginBottom: 5 }}>Topic (optional)</Text>
           <TextInput
             value={topic}
             onChangeText={setTopic}
             placeholder="e.g. Dynamic Programming"
             placeholderTextColor={theme.muted}
-            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 10, color: theme.text }}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
           />
 
-          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 10, marginBottom: 4 }}>Session notes</Text>
+          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 10, marginBottom: 5 }}>Session notes</Text>
           <TextInput
             value={notes}
             onChangeText={setNotes}
-            placeholder="What did you cover?"
+            placeholder="What did you finish?"
             placeholderTextColor={theme.muted}
-            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 10, color: theme.text }}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
           />
         </Card>
       </ScrollView>

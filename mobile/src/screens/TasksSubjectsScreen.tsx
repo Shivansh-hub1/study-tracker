@@ -1,26 +1,25 @@
-import React, { useCallback, useMemo, useState } from "react";
-import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Modal, Alert } from "react-native";
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRoute } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { SPRINT_PHASES, SPRINT_TASKS } from "../../../lib/sprint-tasks";
 import { useApp } from "../context";
 import { api } from "../api";
-import { fmtMinutes, timeAgo } from "../theme";
-import { Btn, Card, Chip, ProgressBar, SectionTitle } from "../ui";
+import { fmtMinutes, TABULAR, timeAgo } from "../theme";
+import {
+  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
+  IconBtn, ProgressBar, ScreenHeader, SegmentedControl,
+} from "../ui";
 
 const COLORS = ["#6366f1", "#10b981", "#ec4899", "#f59e0b", "#0ea5e9", "#8b5cf6", "#ef4444"];
 
 export function TasksSubjectsScreen() {
+  const nav = useNavigation<any>();
   const route = useRoute<any>();
   const { theme } = useApp();
-  const [tab, setTab] = useState<"sprint" | "subjects" | "sessions">(route.params?.screenTab || "sprint");
+  const initialTab = route.params?.screenTab === "sessions" ? "sessions" : "subjects";
+  const [tab, setTab] = useState<"subjects" | "sessions">(initialTab);
   const [loading, setLoading] = useState(true);
-
-  const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
-  const [activeDay, setActiveDay] = useState<number>(1);
-  const [mode, setMode] = useState<"standard" | "bed" | "mock">("standard");
-
   const [subjects, setSubjects] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
 
@@ -38,63 +37,22 @@ export function TasksSubjectsScreen() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [tk, su, se] = await Promise.all([
-        api("/api/tasks"),
-        api("/api/subjects"),
-        api("/api/sessions?limit=60"),
-      ]);
-      setCompletedIds(new Set(tk.completedTaskIds || []));
-      setActiveDay(tk.activeDay || 1);
-      setMode(tk.mode || "standard");
+      const [su, se] = await Promise.all([api("/api/subjects"), api("/api/sessions?limit=60")]);
       setSubjects(su.subjects || []);
       setSessions(se.sessions || []);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load tasks");
+      Alert.alert("Error", e?.message || "Could not load subjects");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useFocusEffect(useCallback(() => {
-    if (route.params?.screenTab) setTab(route.params.screenTab);
+    if (route.params?.screenTab === "sessions" || route.params?.screenTab === "subjects") {
+      setTab(route.params.screenTab);
+    }
     load();
   }, [load, route.params?.screenTab]));
-
-  const toggleSprintTask = async (taskId: string) => {
-    const nextDone = !completedIds.has(taskId);
-    setCompletedIds((prev) => {
-      const n = new Set(prev);
-      if (nextDone) n.add(taskId);
-      else n.delete(taskId);
-      return n;
-    });
-    try {
-      await api("/api/tasks", { method: "POST", body: JSON.stringify({ taskId, completed: nextDone }) });
-    } catch (e: any) {
-      Alert.alert("Error", e?.message || "Failed to update task");
-      load();
-    }
-  };
-
-  const setDayOrMode = async (patch: { activeDay?: number; mode?: "standard" | "bed" | "mock" }) => {
-    if (patch.activeDay !== undefined) setActiveDay(patch.activeDay);
-    if (patch.mode !== undefined) setMode(patch.mode);
-    try {
-      await api("/api/tasks", { method: "PATCH", body: JSON.stringify(patch) });
-    } catch {}
-  };
-
-  const dayTasks = useMemo(() => {
-    const targetDay = mode === "bed" ? "bed" : mode === "mock" ? "mock" : activeDay;
-    return SPRINT_TASKS.filter((t) => t.day === targetDay);
-  }, [mode, activeDay]);
-
-  const activePhase = SPRINT_PHASES.find((p) => {
-    if (mode === "bed") return p.id === "bed";
-    if (mode === "mock") return p.id === "mock";
-    const first = dayTasks[0];
-    return p.id === first?.phaseId;
-  });
 
   const saveSubject = async () => {
     if (!sName.trim()) return;
@@ -106,7 +64,9 @@ export function TasksSubjectsScreen() {
       setSubjModal(false);
       setSName("");
       load();
-    } catch (e: any) { Alert.alert("Error", e?.message || "Failed"); }
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Failed to create subject");
+    }
   };
 
   const deleteSubject = (id: number, name: string) => {
@@ -133,7 +93,9 @@ export function TasksSubjectsScreen() {
       setMTopic("");
       setMNotes("");
       load();
-    } catch (e: any) { Alert.alert("Error", e?.message || "Failed"); }
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Failed to save session");
+    }
   };
 
   const deleteSession = (id: number) => {
@@ -143,154 +105,175 @@ export function TasksSubjectsScreen() {
     ]);
   };
 
+  const inputStyle = {
+    backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1,
+    borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, color: theme.text, fontSize: 14.5,
+  } as const;
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
       >
-        <Text style={{ color: theme.text, fontSize: 22, fontWeight: "800" }}>Sprint, Subjects & Log</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Chip label="Sprint Tasks" active={tab === "sprint"} onPress={() => setTab("sprint")} />
-          <Chip label={`Subjects (${subjects.length})`} active={tab === "subjects"} onPress={() => setTab("subjects")} />
-          <Chip label="Sessions" active={tab === "sessions"} onPress={() => setTab("sessions")} />
-        </View>
+        <ScreenHeader
+          title="Subjects & Log"
+          subtitle={`${subjects.length} subject${subjects.length === 1 ? "" : "s"} · ${sessions.length} recent sessions`}
+          right={
+            <IconBtn
+              icon="add"
+              tone="accent"
+              label={tab === "subjects" ? "Add subject" : "Log session"}
+              onPress={() => (tab === "subjects" ? setSubjModal(true) : setSessModal(true))}
+            />
+          }
+        />
 
-        {tab === "sprint" && (
-          <>
+        <SegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: "subjects", label: `Subjects (${subjects.length})` },
+            { id: "sessions", label: `Session Log (${sessions.length})` },
+          ]}
+        />
+
+        {tab === "subjects" ? (
+          subjects.length === 0 && !loading ? (
             <Card>
-              <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
-                <Chip label="42-Day" active={mode === "standard"} onPress={() => setDayOrMode({ mode: "standard" })} />
-                <Chip label="Bed Recovery" active={mode === "bed"} onPress={() => setDayOrMode({ mode: "bed" })} />
-                <Chip label="Jan Mock" active={mode === "mock"} onPress={() => setDayOrMode({ mode: "mock" })} />
-              </View>
-              {mode === "standard" && (
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                  <Btn label="Prev Day" onPress={() => setDayOrMode({ activeDay: Math.max(1, activeDay - 1) })} style={{ paddingVertical: 6, paddingHorizontal: 10 }} />
-                  <Text style={{ color: theme.text, fontWeight: "800", fontSize: 15 }}>Day {activeDay} / 42</Text>
-                  <Btn label="Next Day" onPress={() => setDayOrMode({ activeDay: Math.min(42, activeDay + 1) })} style={{ paddingVertical: 6, paddingHorizontal: 10 }} />
-                </View>
-              )}
-              {activePhase && (
-                <Text style={{ color: theme.muted, fontSize: 12.5 }}>{activePhase.title} · {activePhase.subtitle}</Text>
-              )}
-              <View style={{ marginTop: 8 }}>
-                <ProgressBar ratio={dayTasks.length ? dayTasks.filter((t) => completedIds.has(t.id)).length / dayTasks.length : 0} />
-              </View>
+              <EmptyState
+                icon="book-outline"
+                title="No subjects yet"
+                hint="Organize your study time by adding subjects with weekly targets."
+                action={<Btn label="Add Subject" variant="primary" icon={<Ionicons name="add" size={16} color="#fff" />} onPress={() => setSubjModal(true)} />}
+              />
             </Card>
-
-            {dayTasks.map((t) => {
-              const done = completedIds.has(t.id);
-              return (
-                <Card key={t.id}>
-                  <TouchableOpacity onPress={() => toggleSprintTask(t.id)} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
-                    <Ionicons name={done ? "checkbox" : "square-outline"} size={22} color={done ? theme.success : theme.muted} />
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                        <Text style={{ color: theme.accent, fontSize: 11.5, fontWeight: "700" }}>{t.subject}</Text>
-                        {t.durationMin ? <Text style={{ color: theme.muted, fontSize: 11.5 }}>{t.durationMin}m</Text> : null}
+          ) : (
+            <View style={{ gap: 10 }}>
+              {subjects.map((s) => {
+                const mins = Math.round((s.total_sec || 0) / 60);
+                const pct = s.target_minutes ? Math.min(100, Math.round((mins / s.target_minutes) * 100)) : 0;
+                return (
+                  <Card key={s.id}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+                        <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: s.color }} />
+                        <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15.5 }} numberOfLines={1}>{s.name}</Text>
                       </View>
-                      <Text style={{ color: done ? theme.muted : theme.text, textDecorationLine: done ? "line-through" : "none", fontWeight: "700", fontSize: 14.5, marginTop: 2 }}>
-                        {t.title}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <TouchableOpacity
+                          onPress={() => nav.navigate("Timer", { presetSubjectId: s.id })}
+                          style={{
+                            flexDirection: "row", alignItems: "center", gap: 4,
+                            backgroundColor: theme.accentSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6,
+                          }}
+                        >
+                          <Ionicons name="play" size={12} color={theme.accentText} />
+                          <Text style={{ color: theme.accentText, fontSize: 12, fontWeight: "700" }}>Focus</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => deleteSubject(s.id, s.name)} hitSlop={8} style={{ padding: 6 }}>
+                          <Ionicons name="trash-outline" size={18} color={theme.danger} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 6 }}>
+                      <Text style={[{ color: theme.muted, fontSize: 12.5 }, TABULAR]}>
+                        {fmtMinutes(mins)} total · {s.session_count || 0} sessions
                       </Text>
-                      <Text style={{ color: theme.muted, fontSize: 12.5, marginTop: 3 }}>{t.details}</Text>
+                      <Text style={[{ color: theme.text, fontSize: 12, fontWeight: "700" }, TABULAR]}>
+                        {pct}% of {fmtMinutes(s.target_minutes)}
+                      </Text>
                     </View>
-                  </TouchableOpacity>
-                </Card>
-              );
-            })}
-          </>
-        )}
-
-        {tab === "subjects" && (
-          <>
-            <Btn label="+ Add Subject" variant="primary" onPress={() => setSubjModal(true)} />
-            {subjects.map((s) => {
-              const mins = Math.round((s.total_sec || 0) / 60);
-              return (
-                <Card key={s.id}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ width: 12, height: 12, borderRadius: 12, backgroundColor: s.color }} />
-                      <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>{s.name}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => deleteSubject(s.id, s.name)}>
-                      <Ionicons name="trash-outline" size={18} color={theme.danger} />
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={{ color: theme.muted, fontSize: 12.5, marginBottom: 6 }}>
-                    {fmtMinutes(mins)} total · {s.session_count || 0} sessions · Target {fmtMinutes(s.target_minutes)}/wk
-                  </Text>
-                  <ProgressBar ratio={s.target_minutes ? mins / s.target_minutes : 0} color={s.color} />
-                </Card>
-              );
-            })}
-          </>
-        )}
-
-        {tab === "sessions" && (
-          <>
-            <Btn label="+ Log Manual Session" variant="primary" onPress={() => setSessModal(true)} />
-            <Card>
-              <SectionTitle title={`Recent (${sessions.length})`} />
-              {sessions.map((se) => (
-                <View key={se.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, borderBottomWidth: 0.5, borderBottomColor: theme.border }}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13.5 }}>
+                    <ProgressBar ratio={s.target_minutes ? mins / s.target_minutes : 0} color={s.color} />
+                  </Card>
+                );
+              })}
+            </View>
+          )
+        ) : sessions.length === 0 && !loading ? (
+          <Card>
+            <EmptyState
+              icon="time-outline"
+              title="No sessions logged"
+              hint="Start a Focus Timer or log a manual session to build your history."
+              action={<Btn label="Log Manual Session" variant="primary" icon={<Ionicons name="add" size={16} color="#fff" />} onPress={() => setSessModal(true)} />}
+            />
+          </Card>
+        ) : (
+          <Card style={{ paddingVertical: 8 }}>
+            {sessions.map((se, i) => (
+              <View
+                key={se.id}
+                style={{
+                  flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10,
+                  paddingVertical: 11,
+                  borderBottomWidth: i === sessions.length - 1 ? 0 : StyleSheetBorderWidth,
+                  borderBottomColor: theme.border,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 0 }}>
+                  <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: se.subject_color || theme.accent, marginTop: 5 }} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>
                       {se.subject_name || "General"}{se.topic ? ` · ${se.topic}` : ""}
                     </Text>
-                    <Text style={{ color: theme.muted, fontSize: 12 }}>
-                      {fmtMinutes(Math.round(se.duration_sec / 60))} · {se.type} · {timeAgo(se.started_at)}
-                    </Text>
-                    {se.notes ? <Text style={{ color: theme.muted, fontSize: 11.5, marginTop: 2 }}>{se.notes}</Text> : null}
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                      <BadgePill label={se.type} tone="muted" />
+                      <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>
+                        {fmtMinutes(Math.round(se.duration_sec / 60))} · {timeAgo(se.started_at)}
+                      </Text>
+                    </View>
+                    {se.notes ? <Text style={{ color: theme.muted, fontSize: 12, marginTop: 4 }}>{se.notes}</Text> : null}
                   </View>
-                  <TouchableOpacity onPress={() => deleteSession(se.id)}>
-                    <Ionicons name="trash-outline" size={17} color={theme.danger} />
-                  </TouchableOpacity>
                 </View>
-              ))}
-            </Card>
-          </>
+                <TouchableOpacity onPress={() => deleteSession(se.id)} hitSlop={8} style={{ padding: 6 }}>
+                  <Ionicons name="trash-outline" size={18} color={theme.danger} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </Card>
         )}
       </ScrollView>
 
-      <Modal visible={subjModal} transparent animationType="slide" onRequestClose={() => setSubjModal(false)}>
-        <View style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
-          <View style={{ backgroundColor: theme.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, gap: 12 }}>
-            <Text style={{ color: theme.text, fontSize: 17, fontWeight: "800" }}>New Subject</Text>
-            <TextInput value={sName} onChangeText={setSName} placeholder="Subject name" placeholderTextColor={theme.muted} style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }} />
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              {COLORS.map((c) => (
-                <TouchableOpacity key={c} onPress={() => setSColor(c)} style={{ width: 28, height: 28, borderRadius: 28, backgroundColor: c, borderWidth: sColor === c ? 3 : 0, borderColor: "#fff" }} />
-              ))}
-            </View>
-            <TextInput value={sTarget} onChangeText={setSTarget} keyboardType="numeric" placeholder="Weekly target minutes" placeholderTextColor={theme.muted} style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }} />
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Btn label="Cancel" onPress={() => setSubjModal(false)} style={{ flex: 1 }} />
-              <Btn label="Create" variant="primary" onPress={saveSubject} style={{ flex: 1 }} />
-            </View>
-          </View>
+      <BottomSheetModal visible={subjModal} onClose={() => setSubjModal(false)} title="New Subject">
+        <TextInput value={sName} onChangeText={setSName} placeholder="Subject name (e.g. Algorithms)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+          {COLORS.map((c) => (
+            <TouchableOpacity
+              key={c}
+              onPress={() => setSColor(c)}
+              style={{
+                width: 34, height: 34, borderRadius: 17, backgroundColor: c,
+                borderWidth: sColor === c ? 3 : 0, borderColor: "#ffffff",
+                alignItems: "center", justifyContent: "center",
+              }}
+            >
+              {sColor === c ? <Ionicons name="checkmark" size={16} color="#fff" /> : null}
+            </TouchableOpacity>
+          ))}
         </View>
-      </Modal>
+        <TextInput value={sTarget} onChangeText={setSTarget} keyboardType="numeric" placeholder="Weekly target minutes (e.g. 300)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Btn label="Cancel" onPress={() => setSubjModal(false)} style={{ flex: 1 }} />
+          <Btn label="Create Subject" variant="primary" onPress={saveSubject} style={{ flex: 1 }} />
+        </View>
+      </BottomSheetModal>
 
-      <Modal visible={sessModal} transparent animationType="slide" onRequestClose={() => setSessModal(false)}>
-        <View style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
-          <View style={{ backgroundColor: theme.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, gap: 10 }}>
-            <Text style={{ color: theme.text, fontSize: 17, fontWeight: "800" }}>Log Manual Session</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              <Chip label="General" active={mSubjId === null} onPress={() => setMSubjId(null)} />
-              {subjects.map((s) => <Chip key={s.id} label={s.name} color={s.color} active={mSubjId === s.id} onPress={() => setMSubjId(s.id)} />)}
-            </ScrollView>
-            <TextInput value={mMin} onChangeText={setMMin} keyboardType="numeric" placeholder="Minutes (e.g. 45)" placeholderTextColor={theme.muted} style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }} />
-            <TextInput value={mTopic} onChangeText={setMTopic} placeholder="Topic (optional)" placeholderTextColor={theme.muted} style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }} />
-            <TextInput value={mNotes} onChangeText={setMNotes} placeholder="Notes (optional)" placeholderTextColor={theme.muted} style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }} />
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Btn label="Cancel" onPress={() => setSessModal(false)} style={{ flex: 1 }} />
-              <Btn label="Save Session" variant="primary" onPress={saveManualSession} style={{ flex: 1 }} />
-            </View>
-          </View>
+      <BottomSheetModal visible={sessModal} onClose={() => setSessModal(false)} title="Log Manual Session">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <Chip label="General" active={mSubjId === null} onPress={() => setMSubjId(null)} />
+          {subjects.map((s) => <Chip key={s.id} label={s.name} color={s.color} active={mSubjId === s.id} onPress={() => setMSubjId(s.id)} />)}
+        </ScrollView>
+        <TextInput value={mMin} onChangeText={setMMin} keyboardType="numeric" placeholder="Duration in minutes (e.g. 45)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <TextInput value={mTopic} onChangeText={setMTopic} placeholder="Topic covered (optional)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <TextInput value={mNotes} onChangeText={setMNotes} placeholder="Notes (optional)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Btn label="Cancel" onPress={() => setSessModal(false)} style={{ flex: 1 }} />
+          <Btn label="Save Session" variant="primary" onPress={saveManualSession} style={{ flex: 1 }} />
         </View>
-      </Modal>
+      </BottomSheetModal>
     </SafeAreaView>
   );
 }
+
+const StyleSheetBorderWidth = 0.75;

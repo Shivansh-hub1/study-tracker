@@ -3,8 +3,8 @@ import { View, Text, ScrollView, RefreshControl, TextInput, Alert } from "react-
 import { useFocusEffect } from "@react-navigation/native";
 import { useApp } from "../context";
 import { api } from "../api";
-import { fmtTimer } from "../theme";
-import { Btn, Card, Chip, SectionTitle } from "../ui";
+import { fmtTimer, TABULAR } from "../theme";
+import { BadgePill, Btn, Card, Chip, EmptyState, SectionTitle } from "../ui";
 
 const SHOP_CATS = ["All", "Utility", "Unlocks", "Themes", "Profile", "Pets", "Cosmetics"];
 
@@ -55,10 +55,10 @@ export function ShopScreen() {
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
     >
-      <Card>
-        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>AVAILABLE XP</Text>
-        <Text style={{ color: theme.accent, fontSize: 28, fontWeight: "800" }}>{data?.xpAvailable ?? 0} XP</Text>
-        <Text style={{ color: theme.muted, fontSize: 12 }}>Total earned: {data?.xp ?? 0} · Spent: {data?.spent ?? 0}</Text>
+      <Card elevated>
+        <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700", letterSpacing: 0.6 }}>AVAILABLE XP</Text>
+        <Text style={[{ color: theme.accentText, fontSize: 30, fontWeight: "800", marginTop: 2 }, TABULAR]}>{data?.xpAvailable ?? 0} XP</Text>
+        <Text style={[{ color: theme.muted, fontSize: 12, marginTop: 2 }, TABULAR]}>Total earned: {data?.xp ?? 0} · Spent: {data?.spent ?? 0}</Text>
       </Card>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -70,17 +70,19 @@ export function ShopScreen() {
         return (
           <Card key={item.key}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <Text style={{ fontSize: 28 }}>{item.icon}</Text>
-              <View style={{ flex: 1 }}>
+              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: theme.surface, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontSize: 22 }}>{item.icon}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>{item.name}</Text>
-                <Text style={{ color: theme.muted, fontSize: 12 }}>{item.desc}</Text>
+                <Text style={{ color: theme.muted, fontSize: 12, marginTop: 2 }}>{item.desc}</Text>
               </View>
               <Btn
-                variant={item.owned ? "default" : "primary"}
+                variant={item.owned ? "tonal" : "primary"}
                 busy={busyKey === item.key}
                 label={isEquippedTheme ? "Active" : item.owned ? "Equip" : `${item.cost} XP`}
                 onPress={() => buyOrEquip(item)}
-                style={{ paddingVertical: 8, paddingHorizontal: 12 }}
+                style={{ minHeight: 38, paddingVertical: 8, paddingHorizontal: 12 }}
                 textStyle={{ fontSize: 12 }}
               />
             </View>
@@ -158,14 +160,14 @@ export function RoomScreen() {
         <Card>
           <SectionTitle title="Study Buddy Room" />
           <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 12 }}>
-            Share a 6-character code to study with a synced timer and emoji reactions.
+            Share a 6-character code to sync timers and live reactions with friends.
           </Text>
           <TextInput
             value={taskInput}
             onChangeText={setTaskInput}
-            placeholder="Your current task (optional)"
+            placeholder="What are you working on? (optional)"
             placeholderTextColor={theme.muted}
-            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text, marginBottom: 10 }}
+            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text, marginBottom: 10 }}
           />
           <Btn label="Create New Room" variant="primary" onPress={createRandom} />
         </Card>
@@ -179,7 +181,7 @@ export function RoomScreen() {
               autoCapitalize="characters"
               placeholder="e.g. A7K9P2"
               placeholderTextColor={theme.muted}
-              style={{ flex: 1, backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 11, color: theme.text }}
+              style={{ flex: 1, backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
             />
             <Btn label="Join" variant="primary" onPress={() => join(codeInput)} />
           </View>
@@ -190,9 +192,9 @@ export function RoomScreen() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 14 }}>
-      <Card style={{ alignItems: "center", paddingVertical: 20 }}>
-        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>ROOM {activeCode}</Text>
-        <Text style={{ color: theme.text, fontSize: 52, fontWeight: "800", marginVertical: 8 }}>{fmtTimer(displayRem)}</Text>
+      <Card elevated style={{ alignItems: "center", paddingVertical: 22 }}>
+        <BadgePill label={`ROOM ${activeCode}`} tone="accent" />
+        <Text style={[{ color: theme.text, fontSize: 54, fontWeight: "800", marginVertical: 10 }, TABULAR]}>{fmtTimer(displayRem)}</Text>
         <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
           <Btn
             variant="primary"
@@ -205,7 +207,7 @@ export function RoomScreen() {
         </View>
         <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
           {["🔥", "👏", "⚡", "☕"].map((emoji) => (
-            <Btn key={emoji} label={emoji} onPress={() => act("react", { emoji })} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
+            <Btn key={emoji} label={emoji} onPress={() => act("react", { emoji })} style={{ minHeight: 38, paddingVertical: 6, paddingHorizontal: 12 }} />
           ))}
         </View>
       </Card>
@@ -221,7 +223,7 @@ export function RoomScreen() {
       <Card>
         <SectionTitle title={`Members (${room?.memberList?.length || 0})`} />
         {(room?.memberList || []).map((m: any) => (
-          <View key={m.id} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 }}>
+          <View key={m.id} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 7 }}>
             <Text style={{ color: theme.text, fontWeight: "600" }}>{m.name}</Text>
             <Text style={{ color: theme.muted, fontSize: 12.5 }}>{m.task || "Focusing"}</Text>
           </View>
@@ -261,7 +263,7 @@ export function TimetablesScreen() {
 
   const generateQuick = async () => {
     if (!subjects.length) {
-      Alert.alert("No subjects", "Add at least one subject in the Sprint/Subjects tab first.");
+      Alert.alert("No subjects", "Add at least one subject in the Subjects tab first.");
       return;
     }
     setBusy(true);
@@ -300,7 +302,9 @@ export function TimetablesScreen() {
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
     >
       <Btn label="Auto-Generate Weekly Timetable" variant="primary" busy={busy} onPress={generateQuick} />
-      {items.map((tt) => (
+      {items.length === 0 && !loading ? (
+        <Card><EmptyState icon="calendar-outline" title="No timetables yet" hint="Tap Auto-Generate above to build a weekly study schedule from your subjects." /></Card>
+      ) : items.map((tt) => (
         <Card key={tt.id}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>{tt.name}</Text>
@@ -308,15 +312,15 @@ export function TimetablesScreen() {
               label="Delete"
               variant="danger"
               onPress={async () => { await api(`/api/timetables/${tt.id}`, { method: "DELETE" }); load(); }}
-              style={{ paddingVertical: 5, paddingHorizontal: 10 }}
+              style={{ minHeight: 34, paddingVertical: 5, paddingHorizontal: 10 }}
               textStyle={{ fontSize: 11.5 }}
             />
           </View>
           {(tt.slots || []).filter((sl: any) => sl.type === "study").slice(0, 14).map((sl: any, i: number) => {
             const sObj = subjects.find((x) => x.id === sl.subjectId);
             return (
-              <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
-                <Text style={{ color: theme.muted, fontSize: 12 }}>{DAY_LABELS[sl.day]} · {sl.start}–{sl.end}</Text>
+              <View key={i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 5, borderBottomWidth: 0.5, borderBottomColor: theme.border }}>
+                <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>{DAY_LABELS[sl.day]} · {sl.start}–{sl.end}</Text>
                 <Text style={{ color: theme.text, fontWeight: "600", fontSize: 12.5 }}>{sObj?.name || "Study"}</Text>
               </View>
             );

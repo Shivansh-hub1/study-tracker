@@ -4,8 +4,8 @@ import { useFocusEffect } from "@react-navigation/native";
 import { BADGES } from "../../../lib/achievements";
 import { useApp } from "../context";
 import { api, tzOffsetMin } from "../api";
-import { fmtMinutes } from "../theme";
-import { Btn, Card, Chip, ProgressBar, SectionTitle, StatTile } from "../ui";
+import { fmtMinutes, TABULAR } from "../theme";
+import { BadgePill, Btn, Card, Chip, EmptyState, ProgressBar, SectionTitle, StatTile } from "../ui";
 
 export function AnalyticsScreen() {
   const { theme } = useApp();
@@ -28,7 +28,7 @@ export function AnalyticsScreen() {
 
   const best = stats?.daily?.slice().sort((a: any, b: any) => b.minutes - a.minutes)[0];
   const peakIdx = (stats?.hourly || []).reduce((bi: number, v: number, i: number, arr: number[]) => (v > arr[bi] ? i : bi), 0);
-  const heat = (stats?.heat || []).slice(-112); // last 16 weeks cleanly in 16x7 grid
+  const heat = (stats?.heat || []).slice(-112);
 
   const doTransfer = (fromDay: string) => {
     const d = new Date(fromDay + "T12:00:00Z");
@@ -55,13 +55,24 @@ export function AnalyticsScreen() {
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
     >
       <View style={{ flexDirection: "row", gap: 10 }}>
-        <StatTile label="TOTAL" value={`${stats?.totalHours || 0}h`} sub={`${stats?.totalSessions || 0} sessions`} color={theme.accent} />
-        <StatTile label="BEST DAY" value={best?.minutes ? fmtMinutes(best.minutes) : "—"} sub={best?.date || ""} color={theme.warn} />
-        <StatTile label="PEAK HOUR" value={stats?.hourly?.[peakIdx] > 0 ? `${peakIdx}:00` : "—"} sub="Most focus" color={theme.success} />
+        <StatTile label="TOTAL" value={`${stats?.totalHours || 0}h`} sub={`${stats?.totalSessions || 0} sessions`} icon="hourglass" color={theme.accent} />
+        <StatTile label="BEST DAY" value={best?.minutes ? fmtMinutes(best.minutes) : "—"} sub={best?.date || ""} icon="trophy" color={theme.warn} />
+        <StatTile label="PEAK HOUR" value={stats?.hourly?.[peakIdx] > 0 ? `${peakIdx}:00` : "—"} sub="Most focus" icon="sunny" color={theme.success} />
       </View>
 
       <Card>
-        <SectionTitle title="Activity Heatmap (Last 16 Weeks)" />
+        <SectionTitle
+          title="Activity Heatmap (16 Weeks)"
+          right={
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ color: theme.muted, fontSize: 10.5 }}>Less</Text>
+              {[theme.surfaceAlt, `${theme.accent}55`, `${theme.accent}aa`, theme.accent].map((bg, i) => (
+                <View key={i} style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: bg }} />
+              ))}
+              <Text style={{ color: theme.muted, fontSize: 10.5 }}>More</Text>
+            </View>
+          }
+        />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
           {heat.map((d: any) => {
             const bg = d.frozen
@@ -69,7 +80,7 @@ export function AnalyticsScreen() {
               : d.minutes >= 180 ? theme.accent
               : d.minutes >= 60 ? `${theme.accent}aa`
               : d.minutes > 0 ? `${theme.accent}55`
-              : theme.surface;
+              : theme.surfaceAlt;
             return <View key={d.date} style={{ width: 15, height: 15, borderRadius: 3, backgroundColor: bg }} />;
           })}
         </View>
@@ -78,14 +89,14 @@ export function AnalyticsScreen() {
       <Card>
         <SectionTitle title="Subject Breakdown" />
         {!stats?.bySubjectAll?.length ? (
-          <Text style={{ color: theme.muted, fontSize: 13 }}>No subject sessions logged yet.</Text>
+          <EmptyState icon="pie-chart-outline" title="No subject logs" hint="Start logging focused study sessions to see breakdown." />
         ) : (
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 11 }}>
             {stats.bySubjectAll.slice().sort((a: any, b: any) => b.minutes - a.minutes).map((s: any) => (
               <View key={s.name}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
                   <Text style={{ color: theme.text, fontWeight: "600", fontSize: 13.5 }}>{s.name}</Text>
-                  <Text style={{ color: theme.muted, fontSize: 12 }}>{fmtMinutes(s.minutes)} ({s.sessions})</Text>
+                  <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>{fmtMinutes(s.minutes)} ({s.sessions})</Text>
                 </View>
                 <ProgressBar ratio={s.minutes / Math.max(1, stats.bySubjectAll[0]?.minutes || 1)} color={s.color || theme.accent} />
               </View>
@@ -99,8 +110,8 @@ export function AnalyticsScreen() {
           <SectionTitle title="Time Transfer (>6h Days)" />
           {stats.transferable.map((t: any) => (
             <View key={t.date} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6 }}>
-              <Text style={{ color: theme.text, fontSize: 13 }}>{t.date} · {fmtMinutes(t.minutes)}</Text>
-              <Btn label={`Move ${fmtMinutes(t.half)} back 1d`} onPress={() => doTransfer(t.date)} style={{ paddingVertical: 6, paddingHorizontal: 10 }} textStyle={{ fontSize: 12 }} />
+              <Text style={[{ color: theme.text, fontSize: 13 }, TABULAR]}>{t.date} · {fmtMinutes(t.minutes)}</Text>
+              <Btn label={`Move ${fmtMinutes(t.half)} back 1d`} variant="tonal" onPress={() => doTransfer(t.date)} style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 10 }} textStyle={{ fontSize: 12 }} />
             </View>
           ))}
         </Card>
@@ -138,13 +149,14 @@ export function AchievementsScreen() {
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
     >
-      <Card>
-        <Text style={{ color: theme.text, fontWeight: "800", fontSize: 16 }}>
-          {unlockedCount} / {BADGES.length} Unlocked
-        </Text>
-        <View style={{ marginTop: 8 }}>
-          <ProgressBar ratio={BADGES.length ? unlockedCount / BADGES.length : 0} />
+      <Card elevated>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <Text style={[{ color: theme.text, fontWeight: "800", fontSize: 16.5 }, TABULAR]}>
+            {unlockedCount} / {BADGES.length} Unlocked
+          </Text>
+          <BadgePill label={`${Math.round((unlockedCount / Math.max(1, BADGES.length)) * 100)}%`} tone="success" />
         </View>
+        <ProgressBar ratio={BADGES.length ? unlockedCount / BADGES.length : 0} color={theme.success} />
       </Card>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -156,17 +168,17 @@ export function AchievementsScreen() {
         const [cur, max] = stats ? b.prog(stats) : [0, 1];
         return (
           <Card key={b.id} style={{ opacity: unlocked ? 1 : 0.72, borderColor: unlocked ? theme.accent : theme.border }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Text style={{ fontSize: 26 }}>{b.icon}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: theme.surface, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontSize: 22 }}>{b.icon}</Text>
+              </View>
               <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>{b.name}</Text>
-                  <Text style={{ color: unlocked ? theme.success : theme.muted, fontSize: 11.5, fontWeight: "700", textTransform: "uppercase" }}>
-                    {unlocked ? "Unlocked" : b.rarity}
-                  </Text>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, flex: 1 }}>{b.name}</Text>
+                  <BadgePill label={unlocked ? "Unlocked" : b.rarity} tone={unlocked ? "success" : "muted"} />
                 </View>
-                <Text style={{ color: theme.muted, fontSize: 12.5, marginVertical: 4 }}>{b.desc}</Text>
-                <ProgressBar ratio={max ? cur / max : 0} color={unlocked ? theme.success : theme.accent} height={5} />
+                <Text style={{ color: theme.muted, fontSize: 12.5, marginVertical: 5 }}>{b.desc}</Text>
+                <ProgressBar ratio={max ? cur / max : 0} color={unlocked ? theme.success : theme.accent} height={6} />
               </View>
             </View>
           </Card>
