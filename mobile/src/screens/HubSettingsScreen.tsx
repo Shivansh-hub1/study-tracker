@@ -8,7 +8,7 @@ import { api, tzOffsetMin } from "../api";
 import { APP_THEMES, TABULAR } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
-  ScreenHeader, SectionTitle,
+  ScreenHeader, SectionTitle, SegmentedControl,
 } from "../ui";
 
 const EMAIL_SLOTS = Array.from({ length: 48 }, (_, i) => {
@@ -21,6 +21,11 @@ const EMAIL_SLOTS = Array.from({ length: 48 }, (_, i) => {
 
 const GOAL_PRESETS = [60, 90, 120, 180, 240, 300];
 const QUICK_EMAIL_TIMES = ["07:00", "09:00", "17:00", "19:00", "21:00", "22:00"];
+const POMO_PRESETS = [
+  { label: "25/5 Classic", work: "25", short: "5", long: "15", rounds: "4" },
+  { label: "50/10 Deep", work: "50", short: "10", long: "25", rounds: "3" },
+  { label: "90/20 Ultra", work: "90", short: "20", long: "30", rounds: "2" },
+];
 const SHOP_LOCKED_THEMES = new Map<string, number>([
   ["aurora", 100], ["sunset", 100], ["ocean", 120], ["forest", 120], ["sakura", 150],
   ["dracula", 180], ["nord", 180], ["vapor", 200], ["coffee", 200], ["royal", 250],
@@ -59,7 +64,7 @@ export function HubScreen() {
 
         <Card elevated style={{ flexDirection: "row", alignItems: "center", gap: 13 }}>
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: theme.accent, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: "#fff", fontSize: flair.avatar ? 22 : 16, fontWeight: "800" }}>
+            <Text style={{ color: theme.onAccent, fontSize: flair.avatar ? 22 : 16, fontWeight: "800" }}>
               {flair.avatar || initials}
             </Text>
           </View>
@@ -86,7 +91,7 @@ export function HubScreen() {
                 backgroundColor: it.highlight ? theme.accent : theme.accentSoft,
                 alignItems: "center", justifyContent: "center",
               }}>
-                <Ionicons name={it.icon as any} size={20} color={it.highlight ? "#ffffff" : theme.accentText} />
+                <Ionicons name={it.icon as any} size={20} color={it.highlight ? theme.onAccent : theme.accentText} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>{it.title}</Text>
@@ -104,8 +109,16 @@ export function HubScreen() {
 }
 
 export function SettingsScreen() {
-  const { theme, themeId, setThemeId, flair, setFlair, user, refreshUser, logout } = useApp();
+  const {
+    theme, themeId, setThemeId,
+    flair, setFlair,
+    uiPrefs, setUiPrefs, resetUiPrefs,
+    user, refreshUser, logout,
+  } = useApp();
+  const [tab, setTab] = useState<"appearance" | "study" | "account">("appearance");
+  const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light" | "unlocked">("all");
   const [dailyTarget, setDailyTarget] = useState("120");
+  const [weekStart, setWeekStart] = useState<0 | 1>(1);
   const [work, setWork] = useState("25");
   const [shortB, setShortB] = useState("5");
   const [longB, setLongB] = useState("15");
@@ -127,6 +140,7 @@ export function SettingsScreen() {
       const s = r.settings;
       if (s) {
         setDailyTarget(String(s.daily_target_min ?? 120));
+        if (s.week_start === 0 || s.week_start === 1) setWeekStart(s.week_start);
         setWork(String(s.pomo_work ?? 25));
         setShortB(String(s.pomo_short ?? 5));
         setLongB(String(s.pomo_long ?? 15));
@@ -143,6 +157,7 @@ export function SettingsScreen() {
     try {
       const { settings } = await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
       if (settings?.daily_target_min) setDailyTarget(String(settings.daily_target_min));
+      if (settings?.week_start === 0 || settings?.week_start === 1) setWeekStart(settings.week_start);
       Alert.alert("Saved", msg);
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save settings");
@@ -201,163 +216,290 @@ export function SettingsScreen() {
   } as const;
 
   const emailLabel = EMAIL_SLOTS.find((x) => x.val === emailTime)?.label || `${emailTime} IST`;
+  const allThemes = Object.values(APP_THEMES);
+  const visibleThemes = allThemes.filter((t) => {
+    if (themeFilter === "dark") return t.dark;
+    if (themeFilter === "light") return !t.dark;
+    if (themeFilter === "unlocked") {
+      const cost = SHOP_LOCKED_THEMES.get(t.id);
+      return !cost || ownedThemeSet.has(t.id);
+    }
+    return true;
+  });
+
+  const renderToggleRow = (title: string, desc: string, value: boolean, onChange: (v: boolean) => void) => (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, paddingVertical: 6 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700" }}>{title}</Text>
+        <Text style={{ color: theme.muted, fontSize: 12, marginTop: 1 }}>{desc}</Text>
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: theme.accent }} />
+    </View>
+  );
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 36 }}>
-      <Card>
-        <SectionTitle title="Daily Focus Target" right={<BadgePill label={`${dailyTarget}m / day`} tone="accent" />} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-          {GOAL_PRESETS.map((m) => (
-            <Chip
-              key={m}
-              label={m >= 60 ? `${m / 60}h` : `${m}m`}
-              active={Number(dailyTarget) === m}
-              onPress={() => {
-                setDailyTarget(String(m));
-                saveSettings({ dailyTargetMin: m }, `Daily goal set to ${m} minutes`);
-              }}
-            />
-          ))}
-        </View>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <TextInput value={dailyTarget} onChangeText={setDailyTarget} keyboardType="numeric" placeholder="15–720 min" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
-          <Btn label="Save Target" variant="primary" busy={busy} onPress={() => saveSettings({ dailyTargetMin: Number(dailyTarget) }, `Daily goal set to ${dailyTarget} minutes`)} />
-        </View>
-      </Card>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: "appearance", label: "Appearance" },
+          { id: "study", label: "Focus & Study" },
+          { id: "account", label: "Account" },
+        ]}
+      />
 
-      <Card>
-        <SectionTitle title="Daily Email Time (IST)" right={<BadgePill label={emailLabel} tone="success" icon="mail-outline" />} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 10 }}>
-          {QUICK_EMAIL_TIMES.map((v) => {
-            const lbl = EMAIL_SLOTS.find((x) => x.val === v)?.label || v;
-            return <Chip key={v} label={lbl} active={emailTime === v} onPress={() => setEmailTime(v)} />;
-          })}
-        </ScrollView>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Btn label="All 48 Time Slots" variant="tonal" onPress={() => setEmailPickerOpen(true)} style={{ flex: 1 }} />
-          <Btn label="Save Time" variant="primary" busy={busy} onPress={() => saveSettings({ daily_email_time: emailTime }, `Daily emails set to ${emailLabel}`)} style={{ flex: 1 }} />
-        </View>
-      </Card>
+      {tab === "appearance" && (
+        <>
+          <Card>
+            <SectionTitle title="Navigation Bar" right={<BadgePill label={uiPrefs.navStyle === "floating" ? "Floating Pill" : "Classic Bar"} tone="accent" />} />
+            <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
+              {([
+                { id: "floating" as const, name: "Floating Pill", desc: "Elevated bottom dock" },
+                { id: "classic" as const, name: "Classic Bar", desc: "Docked full-width bar" },
+              ]).map((opt) => {
+                const active = uiPrefs.navStyle === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    onPress={() => setUiPrefs({ navStyle: opt.id })}
+                    activeOpacity={0.8}
+                    style={{
+                      flex: 1, borderRadius: 14, padding: 11,
+                      backgroundColor: active ? theme.accentSoft : theme.surface,
+                      borderColor: active ? theme.accent : theme.border, borderWidth: active ? 2 : 1,
+                    }}
+                  >
+                    <View style={{ height: 34, borderRadius: 9, backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border, padding: 4, justifyContent: "flex-end", marginBottom: 8 }}>
+                      <View style={{
+                        height: opt.id === "floating" ? 10 : 8,
+                        borderRadius: opt.id === "floating" ? 99 : 2,
+                        marginHorizontal: opt.id === "floating" ? 6 : 0,
+                        backgroundColor: active ? theme.accent : theme.muted,
+                        opacity: active ? 1 : 0.45,
+                      }} />
+                    </View>
+                    <Text style={{ color: theme.text, fontWeight: "800", fontSize: 13 }}>{opt.name}</Text>
+                    <Text style={{ color: theme.muted, fontSize: 11, marginTop: 1 }}>{opt.desc}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {renderToggleRow("Smooth UI animations", "Animate cards, tabs, timer pulse, and nav transitions", uiPrefs.animations, (v) => setUiPrefs({ animations: v }))}
+            {renderToggleRow("Compact density", "Tighter padding to fit more items on screen", uiPrefs.compact, (v) => setUiPrefs({ compact: v }))}
+            {renderToggleRow("Haptic feedback", "Vibration feedback on nav taps and timer milestones", uiPrefs.haptics, (v) => setUiPrefs({ haptics: v }))}
+          </Card>
 
-      <Card>
-        <SectionTitle title="Pomodoro Defaults" />
-        <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Work (min)</Text>
-            <TextInput value={work} onChangeText={setWork} keyboardType="numeric" style={[inputStyle, TABULAR]} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Short Break</Text>
-            <TextInput value={shortB} onChangeText={setShortB} keyboardType="numeric" style={[inputStyle, TABULAR]} />
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Long Break</Text>
-            <TextInput value={longB} onChangeText={setLongB} keyboardType="numeric" style={[inputStyle, TABULAR]} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Rounds</Text>
-            <TextInput value={rounds} onChangeText={setRounds} keyboardType="numeric" style={[inputStyle, TABULAR]} />
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>Auto-start next phase</Text>
-          <Switch value={autoNext} onValueChange={setAutoNext} trackColor={{ true: theme.accent }} />
-        </View>
-        <Btn
-          label="Save Timer Defaults"
-          variant="primary"
-          busy={busy}
-          onPress={() => saveSettings({
-            pomo_work: Number(work), pomo_short: Number(shortB), pomo_long: Number(longB), pomo_rounds: Number(rounds), auto_next: autoNext,
-          }, "Pomodoro defaults saved")}
-        />
-      </Card>
+          <Card>
+            <SectionTitle title="App Themes" right={<BadgePill label={theme.name} tone="accent" />} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+              <Chip label={`All (${allThemes.length})`} active={themeFilter === "all"} onPress={() => setThemeFilter("all")} />
+              <Chip label="Dark" active={themeFilter === "dark"} onPress={() => setThemeFilter("dark")} />
+              <Chip label="Light" active={themeFilter === "light"} onPress={() => setThemeFilter("light")} />
+              <Chip label="Unlocked" active={themeFilter === "unlocked"} onPress={() => setThemeFilter("unlocked")} />
+            </ScrollView>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {visibleThemes.map((t) => {
+                const cost = SHOP_LOCKED_THEMES.get(t.id);
+                const locked = Boolean(cost && !ownedThemeSet.has(t.id));
+                const active = themeId === t.id;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    onPress={() => pickTheme(t.id, t.name)}
+                    activeOpacity={0.78}
+                    style={{
+                      width: "48.5%", flexDirection: "row", alignItems: "center", gap: 9,
+                      backgroundColor: active ? theme.accentSoft : theme.surface,
+                      borderColor: active ? theme.accent : theme.border, borderWidth: active ? 2 : 1,
+                      borderRadius: 12, padding: 10, opacity: locked ? 0.65 : 1,
+                    }}
+                  >
+                    <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: t.accent, alignItems: "center", justifyContent: "center" }}>
+                      {active ? <Ionicons name="checkmark" size={13} color={t.onAccent} /> : locked ? <Ionicons name="lock-closed" size={11} color={t.onAccent} /> : null}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: theme.text, fontWeight: "700", fontSize: 12.5 }} numberOfLines={1}>{t.name}</Text>
+                      <Text style={{ color: theme.muted, fontSize: 10.5 }}>{locked ? `${cost} XP` : t.dark ? "Dark" : "Light"}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </Card>
 
-      <Card>
-        <SectionTitle title="App Themes" right={<BadgePill label={theme.name} tone="accent" />} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {Object.values(APP_THEMES).map((t) => {
-            const cost = SHOP_LOCKED_THEMES.get(t.id);
-            const locked = Boolean(cost && !ownedThemeSet.has(t.id));
-            const active = themeId === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                onPress={() => pickTheme(t.id, t.name)}
-                activeOpacity={0.78}
-                style={{
-                  width: "48.5%", flexDirection: "row", alignItems: "center", gap: 9,
-                  backgroundColor: active ? theme.accentSoft : theme.surface,
-                  borderColor: active ? theme.accent : theme.border, borderWidth: 1,
-                  borderRadius: 12, padding: 10, opacity: locked ? 0.65 : 1,
-                }}
-              >
-                <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: t.accent, alignItems: "center", justifyContent: "center" }}>
-                  {active ? <Ionicons name="checkmark" size={13} color="#fff" /> : locked ? <Ionicons name="lock-closed" size={11} color="#fff" /> : null}
+          {(ownedAvatars.length > 0 || ownedTitles.length > 0 || ownedPets.length > 0) && (
+            <Card>
+              <SectionTitle title="Equipped Flair" />
+              {ownedAvatars.length > 0 && (
+                <View style={{ marginBottom: 10 }}>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Avatar</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <Chip label="None" active={!flair.avatar} onPress={() => setFlair({ avatar: "" })} />
+                    {ownedAvatars.map((a) => <Chip key={a.key} label={`${a.icon} ${a.name}`} active={flair.avatar === a.icon} onPress={() => setFlair({ avatar: a.icon })} />)}
+                  </View>
                 </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 12.5 }} numberOfLines={1}>{t.name}</Text>
-                  <Text style={{ color: theme.muted, fontSize: 10.5 }}>{locked ? `${cost} XP` : t.dark ? "Dark" : "Light"}</Text>
+              )}
+              {ownedTitles.length > 0 && (
+                <View style={{ marginBottom: 10 }}>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Title</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <Chip label="None" active={!flair.title} onPress={() => setFlair({ title: "" })} />
+                    {ownedTitles.map((t) => {
+                      const lbl = t.name.replace("Title: ", "");
+                      return <Chip key={t.key} label={lbl} active={flair.title === lbl} onPress={() => setFlair({ title: lbl })} />;
+                    })}
+                  </View>
                 </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </Card>
-
-      {(ownedAvatars.length > 0 || ownedTitles.length > 0 || ownedPets.length > 0) && (
-        <Card>
-          <SectionTitle title="Equipped Flair" />
-          {ownedAvatars.length > 0 && (
-            <View style={{ marginBottom: 10 }}>
-              <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Avatar</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Chip label="None" active={!flair.avatar} onPress={() => setFlair({ avatar: "" })} />
-                {ownedAvatars.map((a) => <Chip key={a.key} label={`${a.icon} ${a.name}`} active={flair.avatar === a.icon} onPress={() => setFlair({ avatar: a.icon })} />)}
-              </View>
-            </View>
+              )}
+              {ownedPets.length > 0 && (
+                <View>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Buddy Pet</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <Chip label="None" active={!flair.pet} onPress={() => setFlair({ pet: "" })} />
+                    {ownedPets.map((p) => <Chip key={p.key} label={`${p.icon} ${p.name}`} active={flair.pet === p.icon} onPress={() => setFlair({ pet: p.icon })} />)}
+                  </View>
+                </View>
+              )}
+            </Card>
           )}
-          {ownedTitles.length > 0 && (
-            <View style={{ marginBottom: 10 }}>
-              <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Title</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Chip label="None" active={!flair.title} onPress={() => setFlair({ title: "" })} />
-                {ownedTitles.map((t) => {
-                  const lbl = t.name.replace("Title: ", "");
-                  return <Chip key={t.key} label={lbl} active={flair.title === lbl} onPress={() => setFlair({ title: lbl })} />;
-                })}
-              </View>
-            </View>
-          )}
-          {ownedPets.length > 0 && (
-            <View>
-              <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Buddy Pet</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Chip label="None" active={!flair.pet} onPress={() => setFlair({ pet: "" })} />
-                {ownedPets.map((p) => <Chip key={p.key} label={`${p.icon} ${p.name}`} active={flair.pet === p.icon} onPress={() => setFlair({ pet: p.icon })} />)}
-              </View>
-            </View>
-          )}
-        </Card>
+        </>
       )}
 
-      <Card>
-        <SectionTitle title="Account & Security" />
-        <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Display Name</Text>
-        <TextInput value={name} onChangeText={setName} style={[inputStyle, { marginBottom: 10 }]} />
-        <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Public Username (/u/handle)</Text>
-        <TextInput value={username} onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))} autoCapitalize="none" placeholder="e.g. shivansh_dev" placeholderTextColor={theme.muted} style={[inputStyle, { marginBottom: 10 }]} />
-        <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Current Password (only for password change)</Text>
-        <TextInput value={oldPw} onChangeText={setOldPw} secureTextEntry placeholder="Current password" placeholderTextColor={theme.muted} style={[inputStyle, { marginBottom: 10 }]} />
-        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-          <TextInput value={newPw} onChangeText={setNewPw} secureTextEntry placeholder="New password" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
-          <TextInput value={confirmPw} onChangeText={setConfirmPw} secureTextEntry placeholder="Confirm" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
-        </View>
-        <Btn label="Save Account Changes" variant="primary" busy={busy} onPress={saveAccount} />
-        <Btn label="Sign Out" variant="danger" onPress={logout} style={{ marginTop: 10 }} />
-      </Card>
+      {tab === "study" && (
+        <>
+          <Card>
+            <SectionTitle title="Daily Focus Target & Calendar" right={<BadgePill label={`${dailyTarget}m / day`} tone="accent" />} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              {GOAL_PRESETS.map((m) => (
+                <Chip
+                  key={m}
+                  label={m >= 60 ? `${m / 60}h` : `${m}m`}
+                  active={Number(dailyTarget) === m}
+                  onPress={() => {
+                    setDailyTarget(String(m));
+                    saveSettings({ dailyTargetMin: m }, `Daily goal set to ${m} minutes`);
+                  }}
+                />
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+              <TextInput value={dailyTarget} onChangeText={setDailyTarget} keyboardType="numeric" placeholder="15–720 min" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
+              <Btn label="Save Goal" variant="primary" busy={busy} onPress={() => saveSettings({ dailyTargetMin: Number(dailyTarget), week_start: weekStart }, `Study goal saved (${dailyTarget}m)`)} />
+            </View>
+            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginBottom: 6 }}>Week starts on</Text>
+            <SegmentedControl
+              value={String(weekStart) as "0" | "1"}
+              onChange={(v) => {
+                const ws = v === "0" ? 0 : 1;
+                setWeekStart(ws);
+                saveSettings({ week_start: ws }, `Week now starts on ${ws === 0 ? "Sunday" : "Monday"}`);
+              }}
+              options={[
+                { id: "1", label: "Monday" },
+                { id: "0", label: "Sunday" },
+              ]}
+            />
+          </Card>
+
+          <Card>
+            <SectionTitle title="Pomodoro & Focus Mode" />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+              {POMO_PRESETS.map((p) => {
+                const matched = work === p.work && shortB === p.short && longB === p.long && rounds === p.rounds;
+                return (
+                  <Chip
+                    key={p.label}
+                    label={p.label}
+                    active={matched}
+                    onPress={() => { setWork(p.work); setShortB(p.short); setLongB(p.long); setRounds(p.rounds); }}
+                  />
+                );
+              })}
+            </ScrollView>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Work (min)</Text>
+                <TextInput value={work} onChangeText={setWork} keyboardType="numeric" style={[inputStyle, TABULAR]} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Short Break</Text>
+                <TextInput value={shortB} onChangeText={setShortB} keyboardType="numeric" style={[inputStyle, TABULAR]} />
+              </View>
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Long Break</Text>
+                <TextInput value={longB} onChangeText={setLongB} keyboardType="numeric" style={[inputStyle, TABULAR]} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Rounds</Text>
+                <TextInput value={rounds} onChangeText={setRounds} keyboardType="numeric" style={[inputStyle, TABULAR]} />
+              </View>
+            </View>
+            {renderToggleRow("Auto-start next phase", "Begin the next focus or break automatically", autoNext, setAutoNext)}
+            {renderToggleRow("Zen focus mode while running", "Hide subject & room cards when timer runs", uiPrefs.zenFocus, (v) => setUiPrefs({ zenFocus: v }))}
+            <Btn
+              label="Save Timer Defaults"
+              variant="primary"
+              busy={busy}
+              style={{ marginTop: 10 }}
+              onPress={() => saveSettings({
+                pomo_work: Number(work), pomo_short: Number(shortB), pomo_long: Number(longB), pomo_rounds: Number(rounds), auto_next: autoNext,
+              }, "Pomodoro defaults saved")}
+            />
+          </Card>
+
+          <Card>
+            <SectionTitle title="Daily Email Time (IST)" right={<BadgePill label={emailLabel} tone="success" icon="mail-outline" />} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 10 }}>
+              {QUICK_EMAIL_TIMES.map((v) => {
+                const lbl = EMAIL_SLOTS.find((x) => x.val === v)?.label || v;
+                return <Chip key={v} label={lbl} active={emailTime === v} onPress={() => setEmailTime(v)} />;
+              })}
+            </ScrollView>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Btn label="All 48 Time Slots" variant="tonal" onPress={() => setEmailPickerOpen(true)} style={{ flex: 1 }} />
+              <Btn label="Save Time" variant="primary" busy={busy} onPress={() => saveSettings({ daily_email_time: emailTime }, `Daily emails set to ${emailLabel}`)} style={{ flex: 1 }} />
+            </View>
+          </Card>
+        </>
+      )}
+
+      {tab === "account" && (
+        <>
+          <Card>
+            <SectionTitle title="Account & Security" />
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Display Name</Text>
+            <TextInput value={name} onChangeText={setName} style={[inputStyle, { marginBottom: 10 }]} />
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Public Username (/u/handle)</Text>
+            <TextInput value={username} onChangeText={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))} autoCapitalize="none" placeholder="e.g. shivansh_dev" placeholderTextColor={theme.muted} style={[inputStyle, { marginBottom: 10 }]} />
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Current Password (only for password change)</Text>
+            <TextInput value={oldPw} onChangeText={setOldPw} secureTextEntry placeholder="Current password" placeholderTextColor={theme.muted} style={[inputStyle, { marginBottom: 10 }]} />
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+              <TextInput value={newPw} onChangeText={setNewPw} secureTextEntry placeholder="New password" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
+              <TextInput value={confirmPw} onChangeText={setConfirmPw} secureTextEntry placeholder="Confirm" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
+            </View>
+            <Btn label="Save Account Changes" variant="primary" busy={busy} onPress={saveAccount} />
+            <Btn label="Sign Out" variant="danger" onPress={logout} style={{ marginTop: 10 }} />
+          </Card>
+
+          <Card>
+            <SectionTitle title="App Preferences" />
+            <Text style={{ color: theme.muted, fontSize: 12.5, marginBottom: 10 }}>
+              Restore default theme, Floating Bottom Pill, animations, density, haptics, and Zen focus toggles.
+            </Text>
+            <Btn
+              label="Reset UI Preferences"
+              variant="tonal"
+              onPress={() => {
+                resetUiPrefs();
+                Alert.alert("Restored", "Mobile UI preferences restored to defaults.");
+              }}
+            />
+          </Card>
+        </>
+      )}
 
       <BottomSheetModal visible={emailPickerOpen} onClose={() => setEmailPickerOpen(false)} title="Select Daily Email Time (IST)" scrollable>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

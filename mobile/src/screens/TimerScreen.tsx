@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity } from "react-native";
+import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity, Animated } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
@@ -15,7 +15,8 @@ type Phase = "work" | "short" | "long";
 export function TimerScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { theme, refreshQueued } = useApp();
+  const { theme, uiPrefs, refreshQueued } = useApp();
+  const pulseAnim = useRef(new Animated.Value(1)).current;
 
   const [subjects, setSubjects] = useState<any[]>([]);
   const [subjectId, setSubjectId] = useState<number | null>(null);
@@ -35,6 +36,21 @@ export function TimerScreen() {
   const startedAtRef = useRef<number | null>(null);
   const anchorTimeRef = useRef<number>(0);
   const anchorSecRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!running || !uiPrefs.animations) {
+      pulseAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1.03, duration: 950, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 950, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [running, uiPrefs.animations, pulseAnim]);
 
   useFocusEffect(
     useCallback(() => {
@@ -74,7 +90,7 @@ export function TimerScreen() {
     setSec(rem);
     if (rem === 0) {
       setRunning(false);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (mode === "pomodoro") {
         if (phase === "work") {
           logSession(phaseDuration("work"));
@@ -115,7 +131,7 @@ export function TimerScreen() {
   };
 
   const toggleRun = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (uiPrefs.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (running) {
       computeTick();
       setRunning(false);
@@ -163,7 +179,7 @@ export function TimerScreen() {
     };
     try {
       await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       Alert.alert("Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
       setNotes("");
       if (!overrideSec) resetTimer();
@@ -190,18 +206,20 @@ export function TimerScreen() {
           title="Focus Timer"
           subtitle={activeSubject ? `Subject: ${activeSubject.name}` : "All subjects · stays accurate in background"}
           right={
-            <TouchableOpacity
-              onPress={() => nav.navigate("More", { screen: "Room" })}
-              activeOpacity={0.8}
-              style={{
-                height: 44, flexDirection: "row", alignItems: "center", gap: 6,
-                backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
-                borderRadius: 14, paddingHorizontal: 12,
-              }}
-            >
-              <Ionicons name="people-outline" size={16} color={theme.accentText} />
-              <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
-            </TouchableOpacity>
+            !(uiPrefs.zenFocus && running) ? (
+              <TouchableOpacity
+                onPress={() => nav.navigate("More", { screen: "Room" })}
+                activeOpacity={0.8}
+                style={{
+                  height: 44, flexDirection: "row", alignItems: "center", gap: 6,
+                  backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
+                  borderRadius: 14, paddingHorizontal: 12,
+                }}
+              >
+                <Ionicons name="people-outline" size={16} color={theme.accentText} />
+                <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
+              </TouchableOpacity>
+            ) : undefined
           }
         />
 
@@ -250,9 +268,11 @@ export function TimerScreen() {
             </View>
           )}
 
-          <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
-            {fmtTimer(sec)}
-          </Text>
+          <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+            <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
+              {fmtTimer(sec)}
+            </Text>
+          </Animated.View>
 
           {mode === "pomodoro" && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
@@ -276,7 +296,7 @@ export function TimerScreen() {
             <Btn
               variant="primary"
               label={running ? "Pause" : "Start"}
-              icon={<Ionicons name={running ? "pause" : "play"} size={17} color="#fff" />}
+              icon={<Ionicons name={running ? "pause" : "play"} size={17} color={theme.onAccent} />}
               onPress={toggleRun}
               style={{ flex: 2 }}
             />
@@ -291,33 +311,35 @@ export function TimerScreen() {
           />
         </Card>
 
-        <Card>
-          <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, marginBottom: 10 }}>Session Tagging</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
-            <Chip label="General" active={subjectId === null} onPress={() => setSubjectId(null)} />
-            {subjects.map((s) => (
-              <Chip key={s.id} label={s.name} color={s.color} active={subjectId === s.id} onPress={() => setSubjectId(s.id)} />
-            ))}
-          </ScrollView>
+        {!(uiPrefs.zenFocus && running) && (
+          <Card>
+            <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, marginBottom: 10 }}>Session Tagging</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
+              <Chip label="General" active={subjectId === null} onPress={() => setSubjectId(null)} />
+              {subjects.map((s) => (
+                <Chip key={s.id} label={s.name} color={s.color} active={subjectId === s.id} onPress={() => setSubjectId(s.id)} />
+              ))}
+            </ScrollView>
 
-          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 12, marginBottom: 5 }}>Topic (optional)</Text>
-          <TextInput
-            value={topic}
-            onChangeText={setTopic}
-            placeholder="e.g. Dynamic Programming"
-            placeholderTextColor={theme.muted}
-            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
-          />
+            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 12, marginBottom: 5 }}>Topic (optional)</Text>
+            <TextInput
+              value={topic}
+              onChangeText={setTopic}
+              placeholder="e.g. Dynamic Programming"
+              placeholderTextColor={theme.muted}
+              style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
+            />
 
-          <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 10, marginBottom: 5 }}>Session notes</Text>
-          <TextInput
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="What did you finish?"
-            placeholderTextColor={theme.muted}
-            style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
-          />
-        </Card>
+            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "600", marginTop: 10, marginBottom: 5 }}>Session notes</Text>
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="What did you finish?"
+              placeholderTextColor={theme.muted}
+              style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, color: theme.text }}
+            />
+          </Card>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

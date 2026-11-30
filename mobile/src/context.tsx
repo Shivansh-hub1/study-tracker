@@ -18,6 +18,24 @@ export interface FlairState {
   pet: string;
 }
 
+export type MobileNavStyle = "floating" | "classic";
+
+export interface UiPrefsState {
+  navStyle: MobileNavStyle;
+  animations: boolean;
+  compact: boolean;
+  haptics: boolean;
+  zenFocus: boolean;
+}
+
+const DEFAULT_UI_PREFS: UiPrefsState = {
+  navStyle: "floating",
+  animations: true,
+  compact: false,
+  haptics: true,
+  zenFocus: false,
+};
+
 interface AppContextValue {
   booting: boolean;
   user: AuthUser | null;
@@ -26,6 +44,9 @@ interface AppContextValue {
   setThemeId: (id: string) => void;
   flair: FlairState;
   setFlair: (patch: Partial<FlairState>) => void;
+  uiPrefs: UiPrefsState;
+  setUiPrefs: (patch: Partial<UiPrefsState>) => void;
+  resetUiPrefs: () => void;
   features: { habits: boolean; planner: boolean; smartPlan: boolean };
   refreshFeatures: () => Promise<void>;
   queuedCount: number;
@@ -47,26 +68,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [themeId, setThemeState] = useState("dark");
   const [flair, setFlairState] = useState<FlairState>({ avatar: "", title: "", pet: "" });
+  const [uiPrefs, setUiPrefsState] = useState<UiPrefsState>(DEFAULT_UI_PREFS);
   const [features, setFeatures] = useState({ habits: false, planner: false, smartPlan: true });
   const [queuedCount, setQueuedCount] = useState(0);
 
-  const persistPrefs = async (nextTheme: string, nextFlair: FlairState) => {
-    try { await AsyncStorage.setItem(PREF_KEY, JSON.stringify({ themeId: nextTheme, flair: nextFlair })); } catch {}
+  const persistPrefs = async (nextTheme: string, nextFlair: FlairState, nextUi: UiPrefsState) => {
+    try {
+      await AsyncStorage.setItem(PREF_KEY, JSON.stringify({ themeId: nextTheme, flair: nextFlair, uiPrefs: nextUi }));
+    } catch {}
   };
 
   const setThemeId = useCallback((id: string) => {
     const valid = APP_THEMES[id] ? id : "dark";
     setThemeState(valid);
-    persistPrefs(valid, flair);
-  }, [flair]);
+    persistPrefs(valid, flair, uiPrefs);
+  }, [flair, uiPrefs]);
 
   const setFlair = useCallback((patch: Partial<FlairState>) => {
     setFlairState((prev) => {
       const next = { ...prev, ...patch };
-      persistPrefs(themeId, next);
+      persistPrefs(themeId, next, uiPrefs);
       return next;
     });
-  }, [themeId]);
+  }, [themeId, uiPrefs]);
+
+  const setUiPrefs = useCallback((patch: Partial<UiPrefsState>) => {
+    setUiPrefsState((prev) => {
+      const next: UiPrefsState = {
+        ...prev,
+        ...patch,
+        navStyle: patch.navStyle === "classic" || patch.navStyle === "floating" ? patch.navStyle : prev.navStyle,
+      };
+      persistPrefs(themeId, flair, next);
+      return next;
+    });
+  }, [themeId, flair]);
+
+  const resetUiPrefs = useCallback(() => {
+    setThemeState("dark");
+    setUiPrefsState(DEFAULT_UI_PREFS);
+    persistPrefs("dark", flair, DEFAULT_UI_PREFS);
+  }, [flair]);
 
   const refreshQueued = useCallback(async () => {
     setQueuedCount((await getOfflineQueue()).length);
@@ -99,6 +141,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const p = JSON.parse(raw);
           if (p.themeId && APP_THEMES[p.themeId]) setThemeState(p.themeId);
           if (p.flair) setFlairState({ avatar: p.flair.avatar || "", title: p.flair.title || "", pet: p.flair.pet || "" });
+          if (p.uiPrefs) {
+            setUiPrefsState({
+              navStyle: p.uiPrefs.navStyle === "classic" ? "classic" : "floating",
+              animations: p.uiPrefs.animations !== false,
+              compact: Boolean(p.uiPrefs.compact),
+              haptics: p.uiPrefs.haptics !== false,
+              zenFocus: Boolean(p.uiPrefs.zenFocus),
+            });
+          }
         }
       } catch {}
 
@@ -153,6 +204,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setThemeId,
         flair,
         setFlair,
+        uiPrefs,
+        setUiPrefs,
+        resetUiPrefs,
         features,
         refreshFeatures,
         queuedCount,

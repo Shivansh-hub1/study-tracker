@@ -1,10 +1,11 @@
-import React from "react";
-import { View, ActivityIndicator } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import React, { useEffect, useRef } from "react";
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from "react-native";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { NavigationContainer, DarkTheme, DefaultTheme } from "@react-navigation/native";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { createBottomTabNavigator, BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
+import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 
 import { AppProvider, useApp } from "./src/context";
@@ -21,8 +22,183 @@ import { AdminScreen } from "./src/screens/AdminScreen";
 const Tab = createBottomTabNavigator();
 const HubStack = createNativeStackNavigator();
 
+const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap, string]> = {
+  Home: ["home", "home-outline", "Home"],
+  Timer: ["timer", "timer-outline", "Focus"],
+  Subjects: ["book", "book-outline", "Subjects"],
+  Roadmaps: ["map", "map-outline", "Roadmaps"],
+  More: ["grid", "grid-outline", "More"],
+};
+
+function TabItemButton({
+  routeName,
+  focused,
+  onPress,
+  onLongPress,
+}: {
+  routeName: string;
+  focused: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const { theme, uiPrefs } = useApp();
+  const pop = useRef(new Animated.Value(focused ? 1 : 0.94)).current;
+  const pair = TAB_ICONS[routeName] || ["ellipse", "ellipse-outline", routeName];
+  const floating = uiPrefs.navStyle === "floating";
+
+  useEffect(() => {
+    if (!uiPrefs.animations) {
+      pop.setValue(1);
+      return;
+    }
+    Animated.spring(pop, {
+      toValue: focused ? 1.06 : 1,
+      useNativeDriver: true,
+      speed: 24,
+      bounciness: focused ? 10 : 0,
+    }).start();
+  }, [focused, uiPrefs.animations, pop]);
+
+  const color = focused ? theme.accentText : theme.muted;
+
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={focused ? { selected: true } : {}}
+      onPress={() => {
+        if (uiPrefs.haptics) Haptics.selectionAsync().catch(() => {});
+        onPress();
+      }}
+      onLongPress={onLongPress}
+      activeOpacity={0.8}
+      style={{
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: floating ? 6 : 5,
+        borderRadius: floating ? 20 : 12,
+        backgroundColor: focused ? theme.accentSoft : "transparent",
+        marginHorizontal: floating ? 2 : 0,
+      }}
+    >
+      <Animated.View style={{ alignItems: "center", gap: 2, transform: [{ scale: pop }] }}>
+        <Ionicons name={focused ? pair[0] : pair[1]} size={20} color={color} />
+        <Text
+          style={{
+            color,
+            fontSize: 11,
+            fontWeight: focused ? "800" : "600",
+          }}
+          numberOfLines={1}
+        >
+          {pair[2]}
+        </Text>
+      </Animated.View>
+    </TouchableOpacity>
+  );
+}
+
+function CustomBottomTabBar({ state, navigation }: BottomTabBarProps) {
+  const { theme, uiPrefs } = useApp();
+  const insets = useSafeAreaInsets();
+  const enter = useRef(new Animated.Value(uiPrefs.animations ? 16 : 0)).current;
+  const floating = uiPrefs.navStyle === "floating";
+
+  useEffect(() => {
+    if (!uiPrefs.animations) {
+      enter.setValue(0);
+      return;
+    }
+    Animated.spring(enter, {
+      toValue: 0,
+      useNativeDriver: true,
+      speed: 18,
+      bounciness: 6,
+    }).start();
+  }, [enter, uiPrefs.animations, floating]);
+
+  if (floating) {
+    return (
+      <Animated.View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: 12,
+          right: 12,
+          bottom: Math.max(insets.bottom, 8) + 6,
+          transform: [{ translateY: enter }],
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: theme.card,
+            borderColor: theme.border,
+            borderWidth: 1,
+            borderRadius: 28,
+            paddingHorizontal: 6,
+            paddingVertical: 5,
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 10 },
+            shadowOpacity: theme.dark ? 0.36 : 0.14,
+            shadowRadius: 18,
+            elevation: 10,
+          }}
+        >
+          {state.routes.map((route, idx) => {
+            const focused = state.index === idx;
+            return (
+              <TabItemButton
+                key={route.key}
+                routeName={route.name}
+                focused={focused}
+                onPress={() => {
+                  const ev = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+                  if (!focused && !ev.defaultPrevented) navigation.navigate(route.name);
+                }}
+                onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+              />
+            );
+          })}
+        </View>
+      </Animated.View>
+    );
+  }
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        backgroundColor: theme.surface,
+        borderTopColor: theme.border,
+        borderTopWidth: 1,
+        paddingTop: 6,
+        paddingHorizontal: 6,
+        paddingBottom: Math.max(insets.bottom, 6),
+      }}
+    >
+      {state.routes.map((route, idx) => {
+        const focused = state.index === idx;
+        return (
+          <TabItemButton
+            key={route.key}
+            routeName={route.name}
+            focused={focused}
+            onPress={() => {
+              const ev = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+              if (!focused && !ev.defaultPrevented) navigation.navigate(route.name);
+            }}
+            onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
 function MoreNavigator() {
-  const { theme } = useApp();
+  const { theme, uiPrefs } = useApp();
   return (
     <HubStack.Navigator
       screenOptions={{
@@ -31,6 +207,7 @@ function MoreNavigator() {
         headerShadowVisible: false,
         headerTitleStyle: { fontWeight: "700" },
         contentStyle: { backgroundColor: theme.bg },
+        animation: uiPrefs.animations ? "slide_from_right" : "none",
       }}
     >
       <HubStack.Screen name="HubHome" component={HubScreen} options={{ headerShown: false }} />
@@ -48,7 +225,7 @@ function MoreNavigator() {
 }
 
 function RootShell() {
-  const { booting, user, theme } = useApp();
+  const { booting, user, theme, uiPrefs } = useApp();
 
   if (booting) {
     return (
@@ -75,30 +252,14 @@ function RootShell() {
   return (
     <NavigationContainer theme={navTheme}>
       <Tab.Navigator
-        screenOptions={({ route }) => ({
+        tabBar={(props) => <CustomBottomTabBar {...props} />}
+        screenOptions={{
           headerShown: false,
-          tabBarStyle: {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            minHeight: 62,
-            paddingBottom: 6,
-            paddingTop: 6,
+          sceneStyle: {
+            backgroundColor: theme.bg,
+            paddingBottom: uiPrefs.navStyle === "floating" ? 82 : 0,
           },
-          tabBarLabelStyle: { fontSize: 11.5, fontWeight: "700" },
-          tabBarActiveTintColor: theme.accentText,
-          tabBarInactiveTintColor: theme.muted,
-          tabBarIcon: ({ color, size, focused }) => {
-            const icons: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]> = {
-              Home: ["home", "home-outline"],
-              Timer: ["timer", "timer-outline"],
-              Subjects: ["book", "book-outline"],
-              Roadmaps: ["map", "map-outline"],
-              More: ["grid", "grid-outline"],
-            };
-            const pair = icons[route.name] || ["ellipse", "ellipse-outline"];
-            return <Ionicons name={focused ? pair[0] : pair[1]} size={size} color={color} />;
-          },
-        })}
+        }}
       >
         <Tab.Screen name="Home" component={DashboardScreen} />
         <Tab.Screen name="Timer" component={TimerScreen} options={{ title: "Focus" }} />

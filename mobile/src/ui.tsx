@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
+  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Animated, Easing,
   Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, ViewStyle, TextStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,16 +10,40 @@ import { TABULAR } from "./theme";
 export function Card({
   children, style, elevated,
 }: { children: React.ReactNode; style?: ViewStyle; elevated?: boolean }) {
-  const { theme } = useApp();
+  const { theme, uiPrefs } = useApp();
+  const anim = useRef(new Animated.Value(uiPrefs.animations ? 0 : 1)).current;
+
+  useEffect(() => {
+    if (!uiPrefs.animations) {
+      anim.setValue(1);
+      return;
+    }
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim, uiPrefs.animations]);
+
   return (
-    <View
+    <Animated.View
       style={[
         {
           backgroundColor: theme.card,
           borderColor: theme.border,
           borderWidth: 1,
-          borderRadius: 18,
-          padding: 16,
+          borderRadius: uiPrefs.compact ? 14 : 18,
+          padding: uiPrefs.compact ? 12 : 16,
+          opacity: anim,
+          transform: [
+            {
+              translateY: anim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [8, 0],
+              }),
+            },
+          ],
           ...(elevated
             ? {
                 shadowColor: "#000",
@@ -40,7 +64,7 @@ export function Card({
       ]}
     >
       {children}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -163,7 +187,7 @@ export function SegmentedControl<T extends string>({
               backgroundColor: active ? theme.accent : "transparent",
             }}
           >
-            <Text style={{ color: active ? "#ffffff" : theme.muted, fontSize: 13, fontWeight: active ? "700" : "600" }} numberOfLines={1}>
+            <Text style={{ color: active ? theme.onAccent : theme.muted, fontSize: 13, fontWeight: active ? "700" : "600" }} numberOfLines={1}>
               {opt.label}
             </Text>
           </TouchableOpacity>
@@ -192,7 +216,8 @@ export function Btn({
   label: string; onPress: () => void; variant?: "primary" | "tonal" | "default" | "danger" | "ghost";
   disabled?: boolean; busy?: boolean; style?: ViewStyle; textStyle?: TextStyle; icon?: React.ReactNode;
 }) {
-  const { theme } = useApp();
+  const { theme, uiPrefs } = useApp();
+  const scale = useRef(new Animated.Value(1)).current;
   const bg =
     variant === "primary" ? theme.accent :
     variant === "tonal" ? theme.accentSoft :
@@ -200,25 +225,36 @@ export function Btn({
     variant === "ghost" ? "transparent" :
     theme.surfaceAlt;
   const fg =
-    variant === "primary" || variant === "danger" ? "#ffffff" :
+    variant === "primary" ? theme.onAccent :
+    variant === "danger" ? "#ffffff" :
     variant === "tonal" ? theme.accentText :
     theme.text;
   const borderWidth = variant === "default" ? 1 : 0;
+  const pressScale = (to: number) => {
+    if (!uiPrefs.animations) return;
+    Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 36, bounciness: 6 }).start();
+  };
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      disabled={disabled || busy}
-      activeOpacity={0.75}
-      style={[{
-        backgroundColor: bg, borderColor: theme.border, borderWidth, borderRadius: 13,
-        minHeight: 44, paddingVertical: 10, paddingHorizontal: 14,
-        flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7,
-        opacity: disabled || busy ? 0.55 : 1,
-      }, style]}
-    >
-      {busy ? <ActivityIndicator size="small" color={fg} /> : icon}
-      <Text style={[{ color: fg, fontSize: 13.5, fontWeight: "700" }, textStyle]}>{label}</Text>
-    </TouchableOpacity>
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <TouchableOpacity
+        onPress={onPress}
+        onPressIn={() => pressScale(0.97)}
+        onPressOut={() => pressScale(1)}
+        disabled={disabled || busy}
+        activeOpacity={0.82}
+        style={[{
+          backgroundColor: bg, borderColor: theme.border, borderWidth, borderRadius: 13,
+          minHeight: uiPrefs.compact ? 40 : 44,
+          paddingVertical: uiPrefs.compact ? 8 : 10,
+          paddingHorizontal: 14,
+          flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7,
+          opacity: disabled || busy ? 0.55 : 1,
+        }, style]}
+      >
+        {busy ? <ActivityIndicator size="small" color={fg} /> : icon}
+        <Text style={[{ color: fg, fontSize: 13.5, fontWeight: "700" }, textStyle]}>{label}</Text>
+      </TouchableOpacity>
+    </Animated.View>
   );
 }
 
@@ -227,6 +263,7 @@ export function Chip({
 }: { label: string; active?: boolean; onPress: () => void; color?: string }) {
   const { theme } = useApp();
   const activeColor = color || theme.accent;
+  const activeFg = color ? "#ffffff" : theme.onAccent;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -239,7 +276,7 @@ export function Chip({
       }}
     >
       {color && !active ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /> : null}
-      <Text style={{ color: active ? "#ffffff" : theme.text, fontSize: 12.5, fontWeight: active ? "700" : "600" }}>
+      <Text style={{ color: active ? activeFg : theme.text, fontSize: 12.5, fontWeight: active ? "700" : "600" }}>
         {label}
       </Text>
     </TouchableOpacity>

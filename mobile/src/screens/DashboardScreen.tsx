@@ -140,8 +140,8 @@ export function DashboardScreen() {
                   paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5,
                 }}
               >
-                <Ionicons name="play" size={14} color="#fff" />
-                <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13.5 }}>Focus</Text>
+                <Ionicons name="play" size={14} color={theme.onAccent} />
+                <Text style={{ color: theme.onAccent, fontWeight: "700", fontSize: 13.5 }}>Focus</Text>
               </TouchableOpacity>
             </>
           }
