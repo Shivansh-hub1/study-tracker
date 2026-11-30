@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useFetch, api, bustCache } from "@/lib/client";
 import { fmtClock } from "@/lib/utils";
-import { useToast } from "@/components/Providers";
+import { usePrefs, useToast } from "@/components/Providers";
 import { soundEngine } from "@/lib/sounds";
 import { burstConfetti } from "@/lib/confetti";
 
@@ -40,6 +40,7 @@ const DEFAULT_P: Persisted = {
 
 export default function TimersPage() {
   const { toast } = useToast();
+  const { tabTimer, zenFocus } = usePrefs();
   const { data: subjectsData } = useFetch("/api/subjects");
   const { data: settingsData } = useFetch("/api/settings");
   const { data: dsaData, reload: reloadDsa } = useFetch("/api/dsa");
@@ -340,14 +341,24 @@ export default function TimersPage() {
   }, [now, isTimed, p, finishPhase]);
 
   useEffect(() => {
-    if (p.status === "running") {
+    if (p.status === "running" && tabTimer) {
       const tag = mode === "stopwatch" ? `▶ ${fmtClock(display)}` : `${fmtClock(display)}`;
       document.title = `${tag} — FocusFlow`;
     } else {
       document.title = "FocusFlow — Study Tracker";
     }
     return () => { document.title = "FocusFlow — Study Tracker"; };
-  }, [display, p.status, mode]);
+  }, [display, p.status, mode, tabTimer]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (zenFocus && p.status === "running") {
+      document.documentElement.setAttribute("data-zen-active", "1");
+    } else {
+      document.documentElement.removeAttribute("data-zen-active");
+    }
+    return () => document.documentElement.removeAttribute("data-zen-active");
+  }, [zenFocus, p.status]);
 
   const switchMode = (m: Mode) => {
       soundEngine.click();

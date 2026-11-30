@@ -17,8 +17,9 @@ import { useFetch, api } from "@/lib/client";
 import {
   LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, RotateCcw, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, History,
-  Trophy, Users, ChevronDown,
+  Trophy, Users, ChevronDown, Search, Sparkles, Volume2 as VolumeIcon, Compass,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import DailyGoalRing from "./DailyGoalRing";
 
 const NAV = [
@@ -92,14 +93,26 @@ function positionPopoverFallback(trigger: HTMLElement | null, pop: HTMLElement |
 }
 
 export default function AppShell({ user, children }: { user: Me; children: React.ReactNode }) {
+  const router = useRouter();
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
-  const { navStyle, navAutoHide, showQuotes, showDaysLeft } = usePrefs();
+  const {
+    navStyle, setNavStyle,
+    navAutoHide,
+    motion, setMotion,
+    density, setDensity,
+    showQuotes, setShowQuotes,
+    showDaysLeft,
+  } = usePrefs();
+  const isFloating = navStyle === "floating" || navStyle === "dock";
 
   const { data: shopData } = useFetch("/api/shop");
   const [open, setOpen] = useState(false);
   const [menuPopOpen, setMenuPopOpen] = useState(false);
   const [morePopOpen, setMorePopOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+  const [cmdIdx, setCmdIdx] = useState(0);
   const [navHidden, setNavHidden] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
@@ -147,13 +160,30 @@ export default function AppShell({ user, children }: { user: Me; children: React
 
   useEffect(() => {
     setOpen(false);
+    setCmdOpen(false);
     setNavHidden(false);
     closeFloatingPopovers();
   }, [pathname, navStyle, closeFloatingPopovers]);
 
-  // Optional auto-hide for floating navbar when scrolling down
+  // Global Quick Jump palette shortcut (Ctrl+K / Cmd+K)
   useEffect(() => {
-    if (navStyle !== "floating" || !navAutoHide || typeof window === "undefined") {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdQuery("");
+        setCmdIdx(0);
+        setCmdOpen((v) => !v);
+      } else if (e.key === "Escape" && cmdOpen) {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cmdOpen]);
+
+  // Optional auto-hide for floating/dock navbar when scrolling down
+  useEffect(() => {
+    if (!isFloating || !navAutoHide || typeof window === "undefined") {
       setNavHidden(false);
       return;
     }
@@ -168,11 +198,11 @@ export default function AppShell({ user, children }: { user: Me; children: React
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [navStyle, navAutoHide]);
+  }, [isFloating, navAutoHide]);
 
   // Synchronize popover attribute and native toggle events between narrow menu and desktop "More"
   useEffect(() => {
-    if (navStyle !== "floating" || typeof window === "undefined") return;
+    if (!isFloating || typeof window === "undefined") return;
     const mq = window.matchMedia("(max-width: 1023px)");
     const listEl = listRef.current;
     const moreEl = morePopRef.current;
@@ -207,7 +237,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
       listEl?.removeEventListener("toggle", onListToggle);
       moreEl?.removeEventListener("toggle", onMoreToggle);
     };
-  }, [navStyle]);
+  }, [isFloating]);
 
   useEffect(() => {
     try {
@@ -277,6 +307,55 @@ export default function AppShell({ user, children }: { user: Me; children: React
   const secondaryNav = NAV.filter((n) => !n.primary && n.href !== "/settings");
   const moreActive = secondaryNav.some((n) => pathname.startsWith(n.href)) || (user.role === "admin" && pathname.startsWith("/admin"));
 
+  const cmdItems = [
+    ...NAV.map((n) => ({
+      id: `go:${n.href}`,
+      label: n.label,
+      hint: pathname.startsWith(n.href) ? "Current page" : "Page",
+      Icon: n.icon,
+      run: () => router.push(n.href),
+    })),
+    ...(user.role === "admin" ? [{ id: "go:/admin", label: "Admin Panel", hint: "Page", Icon: ShieldCheck, run: () => router.push("/admin") }] : []),
+    { id: "set:study", label: "Settings — Focus & Study", hint: "Settings", Icon: Timer, run: () => router.push("/settings?tab=study") },
+    { id: "set:reminders", label: "Settings — Reminders", hint: "Settings", Icon: Settings, run: () => router.push("/settings?tab=reminders") },
+    { id: "set:account", label: "Settings — Account & Data", hint: "Settings", Icon: Settings, run: () => router.push("/settings?tab=account") },
+    {
+      id: "act:nav",
+      label: `Switch navigation layout (next: ${navStyle === "floating" ? "Bottom Dock" : navStyle === "dock" ? "Sidebar" : "Top Bar"})`,
+      hint: "Action",
+      Icon: Compass,
+      run: () => setNavStyle(navStyle === "floating" ? "dock" : navStyle === "dock" ? "sidebar" : "floating"),
+    },
+    {
+      id: "act:motion",
+      label: motion === "full" ? "Disable UI animations" : "Enable smooth UI animations",
+      hint: "Action",
+      Icon: Sparkles,
+      run: () => setMotion(motion === "full" ? "reduced" : "full"),
+    },
+    {
+      id: "act:density",
+      label: density === "compact" ? "Switch to Comfortable density" : "Switch to Compact density",
+      hint: "Action",
+      Icon: Compass,
+      run: () => setDensity(density === "compact" ? "comfortable" : "compact"),
+    },
+    {
+      id: "act:quotes",
+      label: showQuotes ? "Hide Daily Dev Quote bar" : "Show Daily Dev Quote bar",
+      hint: "Action",
+      Icon: Code2,
+      run: () => setShowQuotes(!showQuotes),
+    },
+    {
+      id: "act:sound",
+      label: soundOn ? "Mute sound effects" : "Unmute sound effects",
+      hint: "Action",
+      Icon: VolumeIcon,
+      run: toggleSound,
+    },
+  ].filter((it) => !cmdQuery.trim() || `${it.label} ${it.hint}`.toLowerCase().includes(cmdQuery.trim().toLowerCase()));
+
   const renderNavItem = (n: (typeof NAV)[number], cls: string, iconSize: number, onSelect?: () => void) => {
     const Icon = n.icon;
     const active = pathname.startsWith(n.href);
@@ -298,7 +377,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
   };
 
   return (
-    <div className={`app-shell ${navStyle === "floating" ? "app-shell-floating" : ""}`}>
+    <div className={`app-shell ${isFloating ? "app-shell-floating" : ""} ${navStyle === "dock" ? "app-shell-dock" : ""}`}>
       {navStyle === "sidebar" ? (
         <>
           {open && <div className="sidebar-overlay" onClick={() => setOpen(false)} />}
@@ -311,6 +390,15 @@ export default function AppShell({ user, children }: { user: Me; children: React
                 Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span>
               </span>
             </div>
+            <button
+              type="button"
+              className="snav snav-search"
+              onClick={() => { playSound("click"); setCmdQuery(""); setCmdIdx(0); setCmdOpen(true); setOpen(false); }}
+            >
+              <Search size={15} aria-hidden="true" />
+              <span>Quick Jump</span>
+              <kbd className="cmdk-kbd">Ctrl K</kbd>
+            </button>
             <div className="ssection">Menu</div>
             {NAV.map((n) => renderNavItem(n, "snav", 17))}
             {user.role === "admin" && (
@@ -349,7 +437,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
           </aside>
         </>
       ) : (
-        <header className={`fnav-wrap no-print ${navHidden && !menuPopOpen && !morePopOpen ? "fnav-wrap-hidden" : ""}`}>
+        <header className={`fnav-wrap no-print ${navStyle === "dock" ? "fnav-wrap-dock" : ""} ${navHidden && !menuPopOpen && !morePopOpen ? "fnav-wrap-hidden" : ""}`}>
           <Link href={user.role === "guest" ? "/timer" : "/dashboard"} className="fnav-pill fnav-brand" onClick={() => playSound("click")}>
             <span className="fnav-logo"><GraduationCap size={17} aria-hidden="true" /></span>
             <span>Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span></span>
@@ -388,6 +476,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
                   {...({ popovertarget: "fnav-more", popovertargetaction: "toggle" } as any)}
                 >
                   <span>More</span>
+                  {moreActive && <span className="fnav-more-dot" aria-hidden="true" />}
                   <ChevronDown size={14} aria-hidden="true" style={{ transform: morePopOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }} />
                 </button>
                 <div
@@ -422,6 +511,16 @@ export default function AppShell({ user, children }: { user: Me; children: React
           </nav>
 
           <div className="fnav-pill fnav-corner">
+            <button
+              type="button"
+              className="fnav-settings-btn fnav-search-btn"
+              aria-label="Quick Jump (Ctrl+K)"
+              title="Quick Jump (Ctrl+K)"
+              onClick={() => { playSound("click"); setCmdQuery(""); setCmdIdx(0); setCmdOpen(true); }}
+            >
+              <Search size={16} aria-hidden="true" />
+            </button>
+            <span className="fnav-sep" aria-hidden="true" />
             {user.role === "guest" ? (
               <Link href="/login" className="fnav-guest-btn" onClick={() => playSound("click")}>Sign in</Link>
             ) : (
@@ -474,6 +573,54 @@ export default function AppShell({ user, children }: { user: Me; children: React
         <AchievementPopup />
         <Pet />
       </div>
+
+      {cmdOpen && (
+        <div className="modal-overlay cmdk-overlay" onClick={() => setCmdOpen(false)}>
+          <div className="modal cmdk-modal" role="dialog" aria-modal="true" aria-label="Quick jump navigation" onClick={(e) => e.stopPropagation()}>
+            <div className="cmdk-input-wrap">
+              <Search size={16} aria-hidden="true" style={{ color: "var(--muted)", flexShrink: 0 }} />
+              <input
+                autoFocus
+                className="cmdk-input"
+                value={cmdQuery}
+                placeholder="Jump to a page, settings tab, or toggle..."
+                onChange={(e) => { setCmdQuery(e.target.value); setCmdIdx(0); }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") { e.preventDefault(); setCmdIdx((i) => Math.min(i + 1, Math.max(0, cmdItems.length - 1))); }
+                  else if (e.key === "ArrowUp") { e.preventDefault(); setCmdIdx((i) => Math.max(i - 1, 0)); }
+                  else if (e.key === "Enter" && cmdItems[cmdIdx]) {
+                    e.preventDefault();
+                    playSound("click");
+                    cmdItems[cmdIdx].run();
+                    setCmdOpen(false);
+                  }
+                }}
+              />
+              <kbd className="cmdk-kbd">Esc</kbd>
+            </div>
+            <div className="cmdk-list">
+              {cmdItems.length === 0 ? (
+                <div className="cmdk-empty">No matching pages or actions</div>
+              ) : cmdItems.map((it, idx) => {
+                const Icon = it.Icon;
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    className={`cmdk-item ${idx === cmdIdx ? "active" : ""}`}
+                    onMouseEnter={() => setCmdIdx(idx)}
+                    onClick={() => { playSound("click"); it.run(); setCmdOpen(false); }}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    <span className="cmdk-item-label">{it.label}</span>
+                    <span className="cmdk-item-hint">{it.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -25,6 +25,10 @@
    Do instead: adjust sticky offsets and `scroll-margin-top` under `html[data-nav="floating"]` so the floating top bar never covers sticky headers.
 3. **[2026-11-30] React 18.3.1 passes lowercase `popovertarget` cleanly while `onToggle` only delegates on `<details>`**
    Do instead: use lowercase `popovertarget` / `popovertargetaction`, toggle `popover` via `setAttribute`/`removeAttribute`, and attach native `addEventListener("toggle", ...)` in `useEffect` rather than JSX `onToggle`.
+4. **[2026-11-30] CSS Grid `(1,1)` + `hidden="until-found"` lets trailing inactive panels stretch over active panels and block clicks, and `[data-motion="full"]` base popover rules beat `:popover-open` opacity**
+   Do instead: lay `hidden="until-found"` tab panels out in a zero-gap flex column with `pointer-events: none` on `[hidden]`, and scope closed popover `opacity: 0` rules with `:not(:popover-open):not(.fnav-pop-open)`.
+5. **[2026-11-30] `public/sw.js` caches static/HTML assets aggressively across deploys**
+   Do instead: bump `CACHE_NAME` on release changes and serve HTML navigations `networkFirst` with offline cache fallback.
 
 ## User Directives
 1. **[2026-11-30] Follow Ponytail simplicity and preserve compatibility across all 22 themes**

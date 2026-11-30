@@ -122,7 +122,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `var t='dark',n='floating',m='full';try{t=localStorage.getItem('ff_theme')||'dark';var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full'){m=sm;}else if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){m='reduced';}}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);`,
+            __html: `var t='dark',n='floating',m='full',d='comfortable';try{t=localStorage.getItem('ff_theme')||'dark';var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating'||s==='dock')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full'){m=sm;}else if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){m='reduced';}if(localStorage.getItem('ff_density')==='compact')d='compact';}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);document.documentElement.setAttribute('data-density',d);`,
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(globalJsonLd) }} />

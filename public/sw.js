@@ -11,7 +11,7 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
   });
   // Do not register any fetch listener on legacy domain so requests hit Vercel 308 redirect directly
 } else {
-  const CACHE_NAME = "focusflow-v7";
+  const CACHE_NAME = "focusflow-v8";
   const STATIC_ASSETS = [
     "/",
     "/dsa",
@@ -99,8 +99,8 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
       // Cache first for static assets
       event.respondWith(cacheFirst(request, CACHE_NAME));
     } else if (isPage) {
-      // Stale while revalidate for pages
-      event.respondWith(staleWhileRevalidate(request, event, CACHE_NAME));
+      // Network first for HTML pages so new deploys take effect immediately, cache fallback when offline
+      event.respondWith(networkFirst(request, event, CACHE_NAME));
     }
   });
 
@@ -120,23 +120,18 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     }
   }
 
-  async function staleWhileRevalidate(request, event, cacheName) {
-    const cached = await caches.match(request);
-
-    const networkFetch = event.preloadResponse || fetch(request);
-    const fetchPromise = networkFetch.then((response) => {
-      // Never cache redirected responses — a /dashboard -> /login redirect must
-      // not poison the cache with a login page stored under the dashboard URL.
+  async function networkFirst(request, event, cacheName) {
+    try {
+      const response = (await event.preloadResponse) || (await fetch(request));
       if (response && response.ok && !response.redirected) {
-        caches.open(cacheName).then((c) => c.put(request, response.clone()));
+        const cache = await caches.open(cacheName);
+        cache.put(request, response.clone());
       }
       return response;
-    }).catch(() =>
-      // Offline: serve whatever we have, else the offline page
-      cached || caches.match("/offline").then((r) => r || new Response("Offline", { status: 503 }))
-    );
-
-    return cached || fetchPromise;
+    } catch {
+      const cached = await caches.match(request);
+      return cached || caches.match("/offline").then((r) => r || new Response("Offline", { status: 503 }));
+    }
   }
 
   // Background sync for offline session logging

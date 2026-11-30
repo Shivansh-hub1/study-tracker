@@ -48,10 +48,10 @@ function SwitchRow({
 }) {
   return (
     <label className="ff-switch-row" data-disabled={disabled ? "true" : undefined}>
-      <div className="ff-switch-text">
-        <div className="ff-switch-title">{title}</div>
-        <div className="ff-switch-desc">{desc}</div>
-      </div>
+      <span className="ff-switch-text" style={{ display: "block" }}>
+        <span className="ff-switch-title" style={{ display: "block" }}>{title}</span>
+        <span className="ff-switch-desc" style={{ display: "block" }}>{desc}</span>
+      </span>
       <span className={`ff-switch ${checked ? "on" : ""}`}>
         <input
           type="checkbox"
@@ -74,11 +74,16 @@ export default function SettingsPage() {
     navStyle, setNavStyle,
     navAutoHide, setNavAutoHide,
     motion, setMotion,
+    density, setDensity,
     showQuotes, setShowQuotes,
     showDaysLeft, setShowDaysLeft,
+    tabTimer, setTabTimer,
+    zenFocus, setZenFocus,
+    resetUiPrefs,
   } = usePrefs();
 
   const [tab, setTab] = useState<TabId>("appearance");
+  const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light" | "unlocked">("all");
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const panelRefs = useRef<Partial<Record<TabId, HTMLDivElement | null>>>({});
 
@@ -530,6 +535,15 @@ export default function SettingsPage() {
                               </div>
                               <div style={{ flex: 1, borderRadius: 4, background: "var(--surface)", border: "1px solid var(--border)", opacity: 0.7 }} />
                             </>
+                          ) : n.id === "dock" ? (
+                            <>
+                              <div style={{ flex: 1, borderRadius: 4, background: "var(--surface)", border: "1px solid var(--border)", opacity: 0.7 }} />
+                              <div className="nav-preview-top">
+                                <span className="nav-preview-pill" style={{ width: "22%" }} />
+                                <span className="nav-preview-pill" style={{ width: "48%" }} />
+                                <span className="nav-preview-dot" />
+                              </div>
+                            </>
                           ) : (
                             <div className="nav-preview-side">
                               <div className="nav-preview-rail"><span /><span /><span /></div>
@@ -547,13 +561,33 @@ export default function SettingsPage() {
                   })}
                 </div>
 
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <div className="label" style={{ marginBottom: 6 }}>Interface density</div>
+                  <div className="seg-group" role="group" aria-label="Interface density">
+                    <button
+                      type="button"
+                      className={`seg-btn ${density === "comfortable" ? "active" : ""}`}
+                      onClick={() => { playSound("click"); setDensity("comfortable"); }}
+                    >
+                      Comfortable
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn ${density === "compact" ? "active" : ""}`}
+                      onClick={() => { playSound("click"); setDensity("compact"); }}
+                    >
+                      Compact
+                    </button>
+                  </div>
+                </div>
+
                 <div className="label" style={{ marginBottom: 8 }}>Interface &amp; Motion</div>
                 <div className="ff-switch-list">
                   <SwitchRow
                     title="Auto-hide floating bar on scroll"
-                    desc={navStyle === "floating" ? "Tuck the floating bar away when scrolling down" : "Only applies when using the Floating top bar"}
+                    desc={navStyle === "floating" || navStyle === "dock" ? "Tuck the floating bar away when scrolling down" : "Applies to Floating Top Bar and Bottom Dock"}
                     checked={navAutoHide}
-                    disabled={navStyle !== "floating"}
+                    disabled={navStyle === "sidebar"}
                     onChange={(next) => { playSound("click"); setNavAutoHide(next); }}
                   />
                   <SwitchRow
@@ -637,12 +671,37 @@ export default function SettingsPage() {
 
             {/* Theme gallery full width */}
             <div className="card">
-              <h2 style={{ fontSize: 15, marginBottom: 6 }}>Theme</h2>
-              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 14 }}>
-                Pick a surface palette — from crisp daylight to frosted glass and OLED darks.
-              </p>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+                <div>
+                  <h2 style={{ fontSize: 15, marginBottom: 4 }}>Theme</h2>
+                  <p style={{ fontSize: 13, color: "var(--muted)" }}>
+                    Pick a surface palette — from crisp daylight to frosted glass and OLED darks.
+                  </p>
+                </div>
+                <div className="preset-row" style={{ marginBottom: 0 }}>
+                  {([
+                    { id: "all", label: `All (${THEMES.length})` },
+                    { id: "dark", label: "Dark" },
+                    { id: "light", label: "Light" },
+                    { id: "unlocked", label: "Unlocked" },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`chip ${themeFilter === f.id ? "on" : ""}`}
+                      onClick={() => { playSound("click"); setThemeFilter(f.id); }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="theme-grid">
-                {THEMES.map((t: any) => {
+                {THEMES.filter((t: any) => {
+                  if (themeFilter === "dark" || themeFilter === "light") return t.tone === themeFilter;
+                  if (themeFilter === "unlocked") return !t.shop || ownedThemes.has(t.id);
+                  return true;
+                }).map((t: any) => {
                   const active = theme === t.id;
                   const locked = Boolean(t.shop && !ownedThemes.has(t.id));
                   return (
@@ -814,6 +873,18 @@ export default function SettingsPage() {
                     desc="Play chimes on timer completion, button clicks, and streaks"
                     checked={soundOn}
                     onChange={toggleSound}
+                  />
+                  <SwitchRow
+                    title="Zen mode while timer runs"
+                    desc="Hide quote banner and floating pet while actively focusing"
+                    checked={zenFocus}
+                    onChange={(next) => { playSound("click"); setZenFocus(next); }}
+                  />
+                  <SwitchRow
+                    title="Show live countdown in browser tab"
+                    desc="Display remaining timer clock in the browser tab title"
+                    checked={tabTimer}
+                    onChange={(next) => { playSound("click"); setTabTimer(next); }}
                   />
                 </div>
                 <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}>
@@ -1007,6 +1078,22 @@ export default function SettingsPage() {
                     </button>
                   )}
                 </div>
+
+                <hr className="divider" />
+                <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 10 }}>
+                  Reset visual preferences (theme, navigation layout, animations, density, and timer display switches) back to defaults.
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    playSound("click");
+                    resetUiPrefs();
+                    toast("Interface defaults restored", "success");
+                  }}
+                >
+                  Reset UI preferences
+                </button>
               </div>
             </div>
           </div>
