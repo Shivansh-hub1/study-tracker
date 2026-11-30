@@ -6,13 +6,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFetch, api, bustCache } from "@/lib/client";
 import { Spinner } from "@/components/ui";
-import { THEMES, useTheme, useToast } from "@/components/Providers";
+import { NAV_STYLES, THEMES, useNavStyle, useTheme, useToast } from "@/components/Providers";
 import { playSound, soundEngine } from "@/lib/sounds";
 
 export default function SettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
+  const { navStyle, setNavStyle } = useNavStyle();
   const { data: shopData } = useFetch("/api/shop");
   const ownedThemes = new Set((shopData?.items || []).filter((i: any) => i.key.startsWith("theme_") && i.owned).map((i: any) => i.key.replace("theme_", "")));
   const ownedAvatars = (shopData?.items || []).filter((i: any) => i.key.startsWith("avatar_") && i.owned);
@@ -310,7 +311,46 @@ export default function SettingsPage() {
       {/* Appearance */}
       <div className="card">
         <h2 style={{ fontSize: 15, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}><Palette size={16} /> Appearance</h2>
-        <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 14 }}>Pick a vibe — from clean daylight to full neon.</p>
+        <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 14 }}>Switch navigation layout or pick a vibe — from clean daylight to full neon.</p>
+        <div className="label" style={{ marginBottom: 8 }}>Navigation bar</div>
+        <div className="nav-style-grid">
+          {NAV_STYLES.map((n) => {
+            const active = navStyle === n.id;
+            return (
+              <button
+                key={n.id}
+                type="button"
+                aria-pressed={active}
+                className={`nav-style-card ${active ? "active" : ""}`}
+                onClick={() => { playSound("click"); setNavStyle(n.id); }}
+              >
+                <div className="nav-preview" aria-hidden="true">
+                  {n.id === "floating" ? (
+                    <>
+                      <div className="nav-preview-top">
+                        <span className="nav-preview-pill" style={{ width: "22%" }} />
+                        <span className="nav-preview-pill" style={{ width: "48%" }} />
+                        <span className="nav-preview-dot" />
+                      </div>
+                      <div style={{ flex: 1, borderRadius: 4, background: "var(--surface)", border: "1px solid var(--border)", opacity: 0.7 }} />
+                    </>
+                  ) : (
+                    <div className="nav-preview-side">
+                      <div className="nav-preview-rail"><span /><span /><span /></div>
+                      <div style={{ flex: 1, borderRadius: 4, background: "var(--surface)", border: "1px solid var(--border)", opacity: 0.7 }} />
+                    </div>
+                  )}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span>{n.name}</span>
+                  {active && <Check size={15} style={{ color: "var(--accent)" }} />}
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>{n.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="label" style={{ marginBottom: 8 }}>Theme</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
           {THEMES.map((t: any) => (
             <button

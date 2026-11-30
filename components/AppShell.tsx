@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 
 // Overlays load lazily — not needed for first paint
@@ -11,31 +11,35 @@ import { Volume2, VolumeX, ShoppingBag } from "lucide-react";
 import { playSound, isSoundEnabled, setSoundEnabled } from "@/lib/sounds";
 const DevQuoteBar = dynamic(() => import("./DevQuoteBar"), { ssr: false });
 import { usePathname } from "next/navigation";
-import { useToast } from "./Providers";
+import { useNavStyle, useToast } from "./Providers";
 import { useOfflineStatus, flushOutbox, loadOutbox } from "@/lib/offline";
 import { useFetch, api } from "@/lib/client";
 import {
   LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, RotateCcw, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, History,
-  Trophy, Users,
+  Trophy, Users, ChevronDown,
 } from "lucide-react";
 import DailyGoalRing from "./DailyGoalRing";
 
 const NAV = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/timer", label: "Focus Timers", icon: Timer },
-  { href: "/room", label: "Study Room", icon: Users },
-  { href: "/subjects", label: "Subjects", icon: BookOpen },
-  { href: "/dsa", label: "DSA Journey", icon: Route },
-  { href: "/webdev", label: "Web Dev", icon: Code2 },
-  { href: "/revision", label: "Revision", icon: History },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, primary: true },
+  { href: "/timer", label: "Focus Timers", icon: Timer, primary: true },
+  { href: "/room", label: "Study Room", icon: Users, primary: false },
+  { href: "/subjects", label: "Subjects", icon: BookOpen, primary: true },
+  { href: "/dsa", label: "DSA Journey", icon: Route, primary: true },
+  { href: "/webdev", label: "Web Dev", icon: Code2, primary: true },
+  { href: "/revision", label: "Revision", icon: History, primary: true },
+  { href: "/achievements", label: "Achievements", icon: Trophy, primary: false },
+  { href: "/shop", label: "XP Shop", icon: ShoppingBag, primary: false },
+  { href: "/progress", label: "Progress", icon: TrendingUp, primary: false },
+  { href: "/sessions", label: "Sessions", icon: ListChecks, primary: false },
+  { href: "/settings", label: "Settings", icon: Settings, primary: false },
+];
 
-
-  { href: "/achievements", label: "Achievements", icon: Trophy },
-  { href: "/shop", label: "XP Shop", icon: ShoppingBag },
-  { href: "/progress", label: "Progress", icon: TrendingUp },
-  { href: "/sessions", label: "Sessions", icon: ListChecks },
-  { href: "/settings", label: "Settings", icon: Settings },
+const FOOTER_LINKS = [
+  { href: "/blog", label: "Blog" },
+  { href: "/about", label: "About" },
+  { href: "/privacy", label: "Privacy" },
 ];
 
 type Me = { id: number; name: string; email: string; role?: string; pfp?: string | null };
@@ -70,15 +74,39 @@ function OfflineBadge() {
   return null;
 }
 
+function positionPopoverFallback(trigger: HTMLElement | null, pop: HTMLElement | null, align: "end" | "center" = "end") {
+  if (!trigger || !pop) return;
+  const tr = trigger.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
+  const pad = 12;
+  const spaceBelow = window.innerHeight - tr.bottom - pad;
+  const top = spaceBelow >= pr.height || spaceBelow >= tr.top
+    ? Math.min(tr.bottom + 8, window.innerHeight - pr.height - pad)
+    : Math.max(pad, tr.top - pr.height - 8);
+  const rawLeft = align === "center"
+    ? tr.left + tr.width / 2 - pr.width / 2
+    : tr.right - pr.width;
+  const left = Math.max(pad, Math.min(rawLeft, window.innerWidth - pr.width - pad));
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+}
+
 export default function AppShell({ user, children }: { user: Me; children: React.ReactNode }) {
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
+  const { navStyle } = useNavStyle();
 
   const { data: shopData } = useFetch("/api/shop");
   const [open, setOpen] = useState(false);
+  const [menuPopOpen, setMenuPopOpen] = useState(false);
+  const [morePopOpen, setMorePopOpen] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
   const [flair, setFlair] = useState<{ avatar: string; title: string }>({ avatar: "", title: "" });
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const morePopRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setSoundOn(isSoundEnabled()); }, []);
 
@@ -104,7 +132,57 @@ export default function AppShell({ user, children }: { user: Me; children: React
   const avatarItem = flair.avatar ? (shopData?.items || []).find((i: any) => i.key === flair.avatar && i.owned) : null;
   const titleItem = flair.title ? (shopData?.items || []).find((i: any) => i.key === flair.title && i.owned) : null;
 
-  useEffect(() => setOpen(false), [pathname]);
+  const closeFloatingPopovers = useCallback(() => {
+    setMenuPopOpen(false);
+    setMorePopOpen(false);
+    try { (listRef.current as any)?.hidePopover?.(); } catch {}
+    try { (morePopRef.current as any)?.hidePopover?.(); } catch {}
+  }, []);
+
+  useEffect(() => {
+    setOpen(false);
+    closeFloatingPopovers();
+  }, [pathname, navStyle, closeFloatingPopovers]);
+
+  // Synchronize popover attribute and native toggle events between narrow menu and desktop "More"
+  useEffect(() => {
+    if (navStyle !== "floating" || typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const listEl = listRef.current;
+    const moreEl = morePopRef.current;
+    const sync = () => {
+      if (!listEl || !moreEl) return;
+      if (mq.matches) {
+        listEl.setAttribute("popover", "auto");
+        moreEl.removeAttribute("popover");
+        setMorePopOpen(false);
+      } else {
+        listEl.removeAttribute("popover");
+        moreEl.setAttribute("popover", "auto");
+        setMenuPopOpen(false);
+      }
+    };
+    const onListToggle = (e: Event) => {
+      const openState = (e as any).newState === "open";
+      setMenuPopOpen(openState);
+      if (openState && !CSS.supports("position-area", "block-end")) positionPopoverFallback(menuBtnRef.current, listEl, "center");
+    };
+    const onMoreToggle = (e: Event) => {
+      const openState = (e as any).newState === "open";
+      setMorePopOpen(openState);
+      if (openState && !CSS.supports("position-area", "block-end")) positionPopoverFallback(moreBtnRef.current, moreEl, "end");
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    listEl?.addEventListener("toggle", onListToggle);
+    moreEl?.addEventListener("toggle", onMoreToggle);
+    return () => {
+      mq.removeEventListener("change", sync);
+      listEl?.removeEventListener("toggle", onListToggle);
+      moreEl?.removeEventListener("toggle", onMoreToggle);
+    };
+  }, [navStyle]);
+
   useEffect(() => {
     try {
       if (ownedItem("bg_anim")) document.documentElement.setAttribute("data-bg-anim", "1");
@@ -130,88 +208,224 @@ export default function AppShell({ user, children }: { user: Me; children: React
     return () => { on = false; };
   }, [pathname]);
 
+  const supportsPopover = () => typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
+  const toggleFallback = (which: "list" | "more") => {
+    if (supportsPopover()) return;
+    if (which === "list") {
+      setMenuPopOpen((v) => {
+        const next = !v;
+        if (next) requestAnimationFrame(() => positionPopoverFallback(menuBtnRef.current, listRef.current, "center"));
+        return next;
+      });
+    } else {
+      setMorePopOpen((v) => {
+        const next = !v;
+        if (next) requestAnimationFrame(() => positionPopoverFallback(moreBtnRef.current, morePopRef.current, "end"));
+        return next;
+      });
+    }
+  };
+
+  const renderAvatar = (size: number) => (
+    <div className={ownedItem("pfp_ring") ? "pfp-ring" : ""} style={{ flexShrink: 0, padding: size < 32 ? 2 : 2.5, borderRadius: "50%" }}>
+      <div
+        style={{
+          width: size, height: size, borderRadius: "50%", background: "var(--accent-grad)", color: "#fff",
+          display: "grid", placeItems: "center", fontWeight: 800, fontSize: size < 32 ? 11.5 : 13, boxShadow: "var(--glow)",
+        }}
+      >
+        {user.pfp ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={user.pfp} alt={`${user.name || "User"} profile picture`} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
+        ) : avatarItem ? <span style={{ fontSize: size < 32 ? 14 : 17 }}>{avatarItem.icon}</span> : (user.name || "User").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
+      </div>
+    </div>
+  );
+
+  const primaryNav = NAV.filter((n) => n.primary);
+  const secondaryNav = NAV.filter((n) => !n.primary && n.href !== "/settings");
+  const moreActive = secondaryNav.some((n) => pathname.startsWith(n.href)) || (user.role === "admin" && pathname.startsWith("/admin"));
+
+  const renderNavItem = (n: (typeof NAV)[number], cls: string, iconSize: number, onSelect?: () => void) => {
+    const Icon = n.icon;
+    const active = pathname.startsWith(n.href);
+    return (
+      <Link
+        key={n.href}
+        href={n.href}
+        className={`${cls} ${active ? "active" : ""}`}
+        aria-current={active ? "page" : undefined}
+        onClick={() => { playSound("click"); onSelect?.(); }}
+      >
+        <Icon size={iconSize} aria-hidden="true" />
+        <span>{n.label}</span>
+        {n.href === "/revision" && dueCount > 0 && (
+          <span className="badge" style={{ marginLeft: "auto", fontSize: 11, padding: "1px 7px" }}>{dueCount}</span>
+        )}
+      </Link>
+    );
+  };
+
   return (
-    <div className="app-shell">
-      {open && <div className="sidebar-overlay" onClick={() => setOpen(false)} />}
-      <aside className={`sidebar ${open ? "open" : ""}`}>
-        <div className="sbrand">
-          <div className="logo">
-            <GraduationCap size={19} />
-          </div>
-          <span>
-            Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span>
-          </span>
-        </div>
-        <div className="ssection">Menu</div>
-        {NAV.map((n) => {
-          const Icon = n.icon;
-          const active = pathname.startsWith(n.href);
-          return (
-            <Link key={n.href} href={n.href} className={`snav ${active ? "active" : ""}`} onClick={() => playSound("click")}>
-              <Icon size={17} /> {n.label}
-              {n.href === "/revision" && dueCount > 0 && (
-                <span className="badge" style={{ marginLeft: "auto", fontSize: 11, padding: "2px 9px" }}>{dueCount}</span>
-              )}
-            </Link>
-          );
-        })}
-        {user.role === "admin" && (
-          <Link href="/admin" className={`snav ${pathname.startsWith("/admin") ? "active" : ""}`} onClick={() => playSound("click")}>
-            <ShieldCheck size={17} /> Admin Panel
+    <div className={`app-shell ${navStyle === "floating" ? "app-shell-floating" : ""}`}>
+      {navStyle === "sidebar" ? (
+        <>
+          {open && <div className="sidebar-overlay" onClick={() => setOpen(false)} />}
+          <aside className={`sidebar ${open ? "open" : ""}`}>
+            <div className="sbrand">
+              <div className="logo">
+                <GraduationCap size={19} />
+              </div>
+              <span>
+                Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span>
+              </span>
+            </div>
+            <div className="ssection">Menu</div>
+            {NAV.map((n) => renderNavItem(n, "snav", 17))}
+            {user.role === "admin" && (
+              <Link href="/admin" className={`snav ${pathname.startsWith("/admin") ? "active" : ""}`} aria-current={pathname.startsWith("/admin") ? "page" : undefined} onClick={() => playSound("click")}>
+                <ShieldCheck size={17} aria-hidden="true" /> Admin Panel
+              </Link>
+            )}
+            <div style={{ display: "flex", gap: 10, padding: "12px 14px 4px", fontSize: 11, color: "var(--muted)" }}>
+              {FOOTER_LINKS.map((f, i) => (
+                <React.Fragment key={f.href}>
+                  {i > 0 && <span>•</span>}
+                  <Link href={f.href} style={{ color: "inherit", textDecoration: "none" }}>{f.label}</Link>
+                </React.Fragment>
+              ))}
+            </div>
+            <div className="sspacer" />
+            {user.role === "guest" ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", background: "var(--surface-2)", borderRadius: 12, margin: "6px 10px 12px", border: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg)" }}>Guest Mode</div>
+                <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.4 }}>Sign in to save sessions and track your streak.</div>
+                <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                  <Link href="/login" className="btn btn-sm btn-primary" style={{ flex: 1, padding: "5px 8px", fontSize: 11.5, textAlign: "center", textDecoration: "none" }}>Sign in</Link>
+                  <Link href="/signup" className="btn btn-sm" style={{ flex: 1, padding: "5px 8px", fontSize: 11.5, textAlign: "center", textDecoration: "none" }}>Sign up</Link>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 6px", borderTop: "1px solid color-mix(in srgb, var(--border) 60%, transparent)", marginTop: 6 }}>
+                {renderAvatar(34)}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.name}</div>
+                  {titleItem && <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--accent)", letterSpacing: 0.3 }}>{titleItem.name.replace("Title: ", "")}</div>}
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.email}</div>
+                </div>
+              </div>
+            )}
+          </aside>
+        </>
+      ) : (
+        <header className="fnav-wrap no-print">
+          <Link href={user.role === "guest" ? "/timer" : "/dashboard"} className="fnav-pill fnav-brand" onClick={() => playSound("click")}>
+            <span className="fnav-logo"><GraduationCap size={17} aria-hidden="true" /></span>
+            <span>Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span></span>
           </Link>
-        )}
-        <div style={{ display: "flex", gap: 10, padding: "12px 14px 4px", fontSize: 11, color: "var(--muted)" }}>
-          <Link href="/blog" style={{ color: "inherit", textDecoration: "none" }}>Blog</Link>
-          <span>•</span>
-          <Link href="/about" style={{ color: "inherit", textDecoration: "none" }}>About</Link>
-          <span>•</span>
-          <Link href="/privacy" style={{ color: "inherit", textDecoration: "none" }}>Privacy</Link>
-        </div>
-        <div className="sspacer" />
-        {user.role === "guest" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", background: "var(--surface-2)", borderRadius: 12, margin: "6px 10px 12px", border: "1px solid var(--border)" }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg)" }}>Guest Mode</div>
-            <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.4 }}>Sign in to save sessions and track your streak.</div>
-            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-              <Link href="/login" className="btn btn-sm btn-primary" style={{ flex: 1, padding: "5px 8px", fontSize: 11.5, textAlign: "center", textDecoration: "none" }}>Sign in</Link>
-              <Link href="/signup" className="btn btn-sm" style={{ flex: 1, padding: "5px 8px", fontSize: 11.5, textAlign: "center", textDecoration: "none" }}>Sign up</Link>
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 6px", borderTop: "1px solid color-mix(in srgb, var(--border) 60%, transparent)", marginTop: 6 }}>
-            <div className={ownedItem("pfp_ring") ? "pfp-ring" : ""} style={{ flexShrink: 0, padding: 2.5, borderRadius: "50%" }}>
-            <div
-              style={{
-                width: 34, height: 34, borderRadius: "50%", background: "var(--accent-grad)", color: "#fff",
-                display: "grid", placeItems: "center", fontWeight: 800, fontSize: 13, boxShadow: "var(--glow)",
-              }}
+
+          <nav className="fnav-pill fnav-bar" aria-label="Primary">
+            <button
+              ref={menuBtnRef}
+              type="button"
+              className="fnav-menu-btn"
+              aria-controls="fnav-list"
+              aria-expanded={menuPopOpen}
+              onClick={() => { playSound("click"); toggleFallback("list"); }}
+              {...({ popovertarget: "fnav-list", popovertargetaction: "toggle" } as any)}
             >
-              {user.pfp ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={user.pfp} alt={`${user.name || "User"} profile picture`} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
-              ) : avatarItem ? <span style={{ fontSize: 17 }}>{avatarItem.icon}</span> : (user.name || "User").split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}
-            </div>
-            </div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.name}</div>
-              {titleItem && <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--accent)", letterSpacing: 0.3 }}>{titleItem.name.replace("Title: ", "")}</div>}
-              <div style={{ fontSize: 11.5, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.email}</div>
-            </div>
+              {menuPopOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
+              <span>Menu</span>
+            </button>
+
+            <ul
+              id="fnav-list"
+              ref={listRef}
+              className={`fnav-list fnav-pop ${menuPopOpen ? "fnav-pop-open" : ""}`}
+            >
+              {primaryNav.map((n) => (
+                <li key={n.href}>{renderNavItem(n, "fnav-link", 15, closeFloatingPopovers)}</li>
+              ))}
+              <li className="fnav-more-item">
+                <button
+                  ref={moreBtnRef}
+                  type="button"
+                  className={`fnav-link fnav-more-btn ${moreActive ? "active" : ""}`}
+                  aria-controls="fnav-more"
+                  aria-expanded={morePopOpen}
+                  onClick={() => { playSound("click"); toggleFallback("more"); }}
+                  {...({ popovertarget: "fnav-more", popovertargetaction: "toggle" } as any)}
+                >
+                  <span>More</span>
+                  <ChevronDown size={14} aria-hidden="true" style={{ transform: morePopOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }} />
+                </button>
+                <div
+                  id="fnav-more"
+                  ref={morePopRef}
+                  className={`fnav-more-pop fnav-pop ${morePopOpen ? "fnav-pop-open" : ""}`}
+                  {...({ popover: "auto" } as any)}
+                >
+                  {secondaryNav.map((n) => renderNavItem(n, "fnav-pop-link", 15, closeFloatingPopovers))}
+                  {user.role === "admin" && (
+                    <Link
+                      href="/admin"
+                      className={`fnav-pop-link ${pathname.startsWith("/admin") ? "active" : ""}`}
+                      aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+                      onClick={() => { playSound("click"); closeFloatingPopovers(); }}
+                    >
+                      <ShieldCheck size={15} aria-hidden="true" />
+                      <span>Admin Panel</span>
+                    </Link>
+                  )}
+                  <div className="fnav-pop-foot">
+                    {FOOTER_LINKS.map((f, i) => (
+                      <React.Fragment key={f.href}>
+                        {i > 0 && <span aria-hidden="true">·</span>}
+                        <Link href={f.href} onClick={closeFloatingPopovers}>{f.label}</Link>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </nav>
+
+          <div className="fnav-pill fnav-corner">
+            {user.role === "guest" ? (
+              <Link href="/login" className="fnav-guest-btn" onClick={() => playSound("click")}>Sign in</Link>
+            ) : (
+              <div className="fnav-user" title={`${user.name}${titleItem ? ` · ${titleItem.name.replace("Title: ", "")}` : ""}`}>
+                {renderAvatar(28)}
+              </div>
+            )}
+            <span className="fnav-sep" aria-hidden="true" />
+            <Link
+              href="/settings"
+              className={`fnav-settings-btn ${pathname.startsWith("/settings") ? "active" : ""}`}
+              aria-label="Settings"
+              title="Settings"
+              aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+              onClick={() => playSound("click")}
+            >
+              <Settings size={17} aria-hidden="true" />
+            </Link>
           </div>
-        )}
-      </aside>
+        </header>
+      )}
 
       <div className="main">
         <div className="topbar no-print">
-          <button className="iconbtn hamb" onClick={() => { playSound("click"); setOpen((o) => !o); }} aria-label="Menu">
-            {open ? <X size={18} /> : <Menu size={18} />}
-          </button>
+          {navStyle === "sidebar" && (
+            <button className="iconbtn hamb" onClick={() => { playSound("click"); setOpen((o) => !o); }} aria-label="Menu">
+              {open ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1>{NAV.find((n) => pathname.startsWith(n.href))?.label ?? (pathname.startsWith("/admin") ? "Admin Panel" : "FocusFlow")}</h1>
             <div className="sub">
-              <span>{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
+              <span suppressHydrationWarning>{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
               <span>·</span>
-              <span className="badge" style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)" }}>{daysLeft} days left in {now.getFullYear()}</span>
+              <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)" }}>{daysLeft} days left in {now.getFullYear()}</span>
             </div>
           </div>
           <DailyGoalRing />

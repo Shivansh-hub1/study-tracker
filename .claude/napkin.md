@@ -1,0 +1,31 @@
+# Napkin Runbook
+
+## Curation Rules
+- Re-prioritize on every read.
+- Keep recurring, high-value notes only.
+- Max 10 items per category.
+- Each item includes date + "Do instead".
+
+## Execution & Validation (Highest Priority)
+1. **[2026-11-30] `next.config.mjs` ignores TypeScript and ESLint errors during `next build`**
+   Do instead: always run `npx tsc --noEmit` alongside `npm run build` to verify types before finishing.
+2. **[2026-11-30] App layouts target Cloudflare Edge (`runtime = "edge"`)**
+   Do instead: avoid Node-only modules in `app/` or `components/` and verify `npm run build` succeeds.
+
+## Shell & Command Reliability
+1. **[2026-11-30] PowerShell `Get-ChildItem -Recurse -Exclude node_modules` still traverses `node_modules` and unquoted `(app)` paths fail**
+   Do instead: use `git ls-files` for source discovery and double-quote route-group paths like `"app\(app)"`.
+2. **[2026-11-30] Windows requires `npx.cmd` and `npx` daemons can orphan child `node.exe` listeners on cancel**
+   Do instead: invoke `npx.cmd` for npm binaries, and run background Next.js servers via `node node_modules/next/dist/bin/next ...` on a dedicated port so `manage_task kill` terminates the real process cleanly.
+
+## Domain Behavior Guardrails
+1. **[2026-11-30] UI appearance preferences live in `localStorage` + `Providers.tsx` + pre-paint `app/layout.tsx` script, not `/api/settings`**
+   Do instead: store client visual preferences (`ff_theme`, `ff_nav_style`) in `localStorage` with `document.documentElement` `data-*` attributes so Guest Mode (`/timer`) and signed-in users work identically with zero FOUC.
+2. **[2026-11-30] Pages inside `.main` (`sessions`, `timer`) use sticky positioning (`top: 0` / `top: 20`)**
+   Do instead: adjust sticky offsets and `scroll-margin-top` under `html[data-nav="floating"]` so the floating top bar never covers sticky headers.
+3. **[2026-11-30] React 18.3.1 passes lowercase `popovertarget` cleanly while `onToggle` only delegates on `<details>`**
+   Do instead: use lowercase `popovertarget` / `popovertargetaction`, toggle `popover` via `setAttribute`/`removeAttribute`, and attach native `addEventListener("toggle", ...)` in `useEffect` rather than JSX `onToggle`.
+
+## User Directives
+1. **[2026-11-30] Follow Ponytail simplicity and preserve compatibility across all 22 themes**
+   Do instead: reuse existing CSS tokens (`--surface`, `--border`, `--accent`, `--shadow`, `--glow`), `Providers.tsx`, and `AppShell.tsx` without adding dependencies or duplicating navigation definitions.

@@ -122,7 +122,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem('ff_theme')||'dark';document.documentElement.setAttribute('data-theme',t)}catch(e){}`,
+            __html: `var t='dark',n='floating';try{t=localStorage.getItem('ff_theme')||'dark';var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating')n=s}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-nav',n);`,
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(globalJsonLd) }} />

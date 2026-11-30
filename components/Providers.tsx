@@ -35,6 +35,24 @@ export function useTheme() {
   return useContext(ThemeContext);
 }
 
+/* ---------------- Navigation Style ---------------- */
+export type NavStyle = "floating" | "sidebar";
+export const NAV_STYLES = [
+  { id: "floating" as const, name: "Floating Top Bar", desc: "Floats on top with settings in the corner" },
+  { id: "sidebar" as const, name: "Classic Sidebar", desc: "Full-height left navigation rail" },
+] as const;
+
+function normalizeNavStyle(v: string | null | undefined): NavStyle {
+  return v === "sidebar" || v === "floating" ? v : "floating";
+}
+
+type NavStyleCtx = { navStyle: NavStyle; setNavStyle: (s: NavStyle) => void };
+const NavStyleContext = createContext<NavStyleCtx>({ navStyle: "floating", setNavStyle: () => {} });
+
+export function useNavStyle() {
+  return useContext(NavStyleContext);
+}
+
 /* ---------------- Toast ---------------- */
 type Toast = { id: number; msg: string; kind: "success" | "error" | "info" };
 type ToastCtx = { toast: (msg: string, kind?: Toast["kind"]) => void };
@@ -48,18 +66,33 @@ let toastId = 0;
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState("dark");
+  const [navStyle, setNavStyleState] = useState<NavStyle>("floating");
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    let t = "dark"; try { t = localStorage.getItem("ff_theme") || "dark"; } catch {}
+    let t = "dark";
+    let n: NavStyle = "floating";
+    try {
+      t = localStorage.getItem("ff_theme") || "dark";
+      n = normalizeNavStyle(localStorage.getItem("ff_nav_style"));
+    } catch {}
     setThemeState(t);
+    setNavStyleState(n);
     document.documentElement.setAttribute("data-theme", t);
+    document.documentElement.setAttribute("data-nav", n);
   }, []);
 
   const setTheme = useCallback((t: string) => {
     setThemeState(t);
     try { localStorage.setItem("ff_theme", t); } catch {}
     document.documentElement.setAttribute("data-theme", t);
+  }, []);
+
+  const setNavStyle = useCallback((s: NavStyle) => {
+    const next = normalizeNavStyle(s);
+    setNavStyleState(next);
+    try { localStorage.setItem("ff_nav_style", next); } catch {}
+    document.documentElement.setAttribute("data-nav", next);
   }, []);
 
   const toast = useCallback((msg: string, kind: Toast["kind"] = "info") => {
@@ -69,20 +102,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   const themeVal = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
+  const navVal = useMemo(() => ({ navStyle, setNavStyle }), [navStyle, setNavStyle]);
   const toastVal = useMemo(() => ({ toast }), [toast]);
 
   return (
     <ThemeContext.Provider value={themeVal}>
-      <ToastContext.Provider value={toastVal}>
-        {children}
-        <div className="toasts">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`}>
-              {t.msg}
-            </div>
-          ))}
-        </div>
-      </ToastContext.Provider>
+      <NavStyleContext.Provider value={navVal}>
+        <ToastContext.Provider value={toastVal}>
+          {children}
+          <div className="toasts">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast ${t.kind}`}>
+                {t.msg}
+              </div>
+            ))}
+          </div>
+        </ToastContext.Provider>
+      </NavStyleContext.Provider>
     </ThemeContext.Provider>
   );
 }
