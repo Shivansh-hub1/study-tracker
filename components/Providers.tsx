@@ -117,7 +117,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       t = localStorage.getItem("ff_theme") || "dark";
       n = normalizeNavStyle(localStorage.getItem("ff_nav_style"));
       ah = localStorage.getItem("ff_nav_autohide") === "1";
-      m = normalizeMotion(localStorage.getItem("ff_motion"));
+      const storedMotion = localStorage.getItem("ff_motion");
+      if (storedMotion === "reduced" || storedMotion === "full") m = storedMotion;
+      else if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) m = "reduced";
       sq = localStorage.getItem("ff_show_quotes") !== "0";
       sd = localStorage.getItem("ff_show_days_left") !== "0";
     } catch {}

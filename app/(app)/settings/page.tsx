@@ -52,7 +52,7 @@ function SwitchRow({
         <div className="ff-switch-title">{title}</div>
         <div className="ff-switch-desc">{desc}</div>
       </div>
-      <span className="ff-switch">
+      <span className={`ff-switch ${checked ? "on" : ""}`}>
         <input
           type="checkbox"
           role="switch"
@@ -284,12 +284,17 @@ export default function SettingsPage() {
       setRounds(String(s.pomo_rounds));
       setAutoNext(s.auto_next === 1);
       if (s.daily_target_min) setDailyTarget(String(s.daily_target_min));
-      if (s.week_start === 0 || s.week_start === 1) setWeekStart(s.week_start);
+      if (s.week_start === 0 || s.week_start === 1) {
+        setWeekStart(s.week_start);
+        try { localStorage.setItem("ff_week_start", String(s.week_start)); } catch {}
+      }
       if (s.daily_email_time) setEmailTime(s.daily_email_time);
     } else {
       try {
         const stored = localStorage.getItem("ff_daily_target_min");
         if (stored) setDailyTarget(stored);
+        const ws = localStorage.getItem("ff_week_start");
+        if (ws === "0" || ws === "1") setWeekStart(Number(ws) as 0 | 1);
       } catch {}
     }
   }, [s]);
@@ -347,7 +352,9 @@ export default function SettingsPage() {
     setDailyTarget(String(targetVal));
     try {
       localStorage.setItem("ff_daily_target_min", String(targetVal));
+      localStorage.setItem("ff_week_start", String(weekStart));
       window.dispatchEvent(new CustomEvent("ff:goal-updated", { detail: targetVal }));
+      window.dispatchEvent(new Event("ff:week-start"));
     } catch {}
     setStudyBusy(true);
     const prev = s;
@@ -605,6 +612,11 @@ export default function SettingsPage() {
                             <button key={a.key} type="button" className="btn" style={{ fontSize: 17, ...(avatar === a.key ? { borderColor: "var(--accent)", borderWidth: 2 } : {}) }} onClick={() => pickFlair("avatar", a.key)}>{a.icon}</button>
                           ))}
                         </div>
+                        {me?.user?.pfp && avatar && (
+                          <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 6 }}>
+                            Custom profile photo takes priority in the navbar — remove it in Account &amp; Data to display this avatar.
+                          </div>
+                        )}
                       </div>
                     )}
                     {ownedTitles.length > 0 && (
@@ -642,7 +654,7 @@ export default function SettingsPage() {
                       className={`theme-card ${active ? "active" : ""}`}
                     >
                       <div className="theme-swatch" style={{ background: t.swatch }}>
-                        {active && <Check size={18} strokeWidth={3} />}
+                        {active && <span className="theme-check-pill"><Check size={15} strokeWidth={3} /></span>}
                       </div>
                       <div className="theme-label">
                         {locked ? <><Lock size={12} /> <span>{t.name} · {t.shop} XP</span></> : t.name}

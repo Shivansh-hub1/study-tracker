@@ -108,6 +108,19 @@ export default function TimersPage() {
     setHydrated(true);
   }, []);
 
+  // Sync idle Pomodoro duration when user updates defaults in Settings
+  useEffect(() => {
+    if (!hydrated || !settings) return;
+    setP((cur) => {
+      if (cur.mode !== "pomodoro" || cur.status !== "idle") return cur;
+      const wantDur = cur.phase === "work" ? pomoWork : cur.phase === "short" ? pomoShort : pomoLong;
+      if (cur.durationMs === wantDur && cur.remainingMs === wantDur) return cur;
+      const next = { ...cur, durationMs: wantDur, remainingMs: wantDur };
+      try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }, [hydrated, settings, pomoWork, pomoShort, pomoLong]);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);

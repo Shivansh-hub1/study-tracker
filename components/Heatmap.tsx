@@ -1,19 +1,34 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
-export default function Heatmap({ data = [], weeks = 20, compact = false }: { data?: Array<{ date: string; minutes: number; frozen?: boolean }>; weeks?: number; compact?: boolean }) {
+export default function Heatmap({ data = [], weeks = 20, compact = false, weekStart }: { data?: Array<{ date: string; minutes: number; frozen?: boolean }>; weeks?: number; compact?: boolean; weekStart?: 0 | 1 }) {
+  const [storedWeekStart, setStoredWeekStart] = useState<0 | 1>(1);
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const v = localStorage.getItem("ff_week_start");
+        if (v === "0" || v === "1") setStoredWeekStart(Number(v) as 0 | 1);
+      } catch {}
+    };
+    sync();
+    window.addEventListener("ff:week-start", sync);
+    return () => window.removeEventListener("ff:week-start", sync);
+  }, []);
+  const startDay = weekStart ?? storedWeekStart;
+
   const { cols, max, months } = useMemo(() => {
     const byDate: Record<string, number> = {};
     const frozen = new Set<string>();
     let max = 0;
     for (const d of (data || [])) { byDate[d.date] = d.minutes; if (d.frozen) frozen.add(d.date); if (d.minutes > max) max = d.minutes; }
-    // Build columns of 7 ending today, aligned to Monday start
+    // Build columns of 7 aligned to selected week start (1 = Monday, 0 = Sunday)
     const dayMs = 86400000;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const totalDays = weeks * 7;
-    const end = new Date(today.getTime() + (6 - ((today.getDay() + 6) % 7)) * dayMs); // upcoming Sunday
+    const offsetFromStart = startDay === 0 ? today.getDay() : (today.getDay() + 6) % 7;
+    const end = new Date(today.getTime() + (6 - offsetFromStart) * dayMs);
     const cols: Array<Array<{ date: string; v: number; future: boolean; f: boolean }>> = [];
     for (let w = 0; w < weeks; w++) {
       const col: Array<{ date: string; v: number; future: boolean; f: boolean }> = [];
@@ -24,7 +39,7 @@ export default function Heatmap({ data = [], weeks = 20, compact = false }: { da
       }
       cols.push(col);
     }
-    // month labels: where the month of a column's Monday changes
+    // month labels: where the month of a column's first day changes
     const months: Array<{ i: number; label: string }> = [];
     let lastM = -1;
     cols.forEach((col, i) => {
@@ -35,7 +50,7 @@ export default function Heatmap({ data = [], weeks = 20, compact = false }: { da
       }
     });
     return { cols, max, months };
-  }, [data, weeks]);
+  }, [data, weeks, startDay]);
 
   const level = (v: number) => {
     if (v <= 0) return 0;

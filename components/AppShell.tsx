@@ -162,7 +162,8 @@ export default function AppShell({ user, children }: { user: Me; children: React
       const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const y = Math.max(0, Math.min(window.scrollY, maxY));
       if (y === lastY) return;
-      setNavHidden(y > lastY && y > 72);
+      if (y <= 40 || y < lastY - 4) setNavHidden(false);
+      else if (y > lastY && y > 40) setNavHidden(true);
       lastY = y;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -215,9 +216,14 @@ export default function AppShell({ user, children }: { user: Me; children: React
     } catch {}
   }, [shopData]);
   useEffect(() => {
-    try {
-      setFlair({ avatar: localStorage.getItem("ff_avatar") || "", title: localStorage.getItem("ff_title") || "" });
-    } catch {}
+    const syncFlair = () => {
+      try {
+        setFlair({ avatar: localStorage.getItem("ff_avatar") || "", title: localStorage.getItem("ff_title") || "" });
+      } catch {}
+    };
+    syncFlair();
+    window.addEventListener("ff:flair", syncFlair);
+    return () => window.removeEventListener("ff:flair", syncFlair);
   }, [pathname]);
   useEffect(() => {
     let on = true;
@@ -323,7 +329,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
             <div className="sspacer" />
             {user.role === "guest" ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", background: "var(--surface-2)", borderRadius: 12, margin: "6px 10px 12px", border: "1px solid var(--border)" }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg)" }}>Guest Mode</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text)" }}>Guest Mode</div>
                 <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.4 }}>Sign in to save sessions and track your streak.</div>
                 <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
                   <Link href="/login" className="btn btn-sm btn-primary" style={{ flex: 1, padding: "5px 8px", fontSize: 11.5, textAlign: "center", textDecoration: "none" }}>Sign in</Link>
@@ -464,7 +470,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
           <OfflineBadge />
         </div>
         {showQuotes && <DevQuoteBar />}
-        {children}
+        <div key={pathname} className="page-enter">{children}</div>
         <AchievementPopup />
         <Pet />
       </div>

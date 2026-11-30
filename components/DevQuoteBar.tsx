@@ -29,7 +29,7 @@ export default function DevQuoteBar() {
         background: "var(--accent-soft)",
         border: "1px solid var(--border)",
         fontSize: 12,
-        color: "var(--fg)",
+        color: "var(--text)",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
@@ -69,7 +69,7 @@ export default function DevQuoteBar() {
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
-            color: "var(--fg)",
+            color: "var(--text)",
             fontWeight: 500,
           }}
         >
@@ -86,7 +86,7 @@ export default function DevQuoteBar() {
             color: "var(--muted)",
             padding: "2px 6px",
             borderRadius: 6,
-            background: "rgba(255,255,255,0.04)",
+            background: "var(--surface-2)",
           }}
         >
           ~{hoursRemaining}h left

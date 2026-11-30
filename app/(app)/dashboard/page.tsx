@@ -46,6 +46,8 @@ export default function DashboardPage() {
   const rainbowStreak = (shopData?.items || []).some((i: any) => i.key === "rainbow_streak" && i.owned);
   const shareRef = useRef<HTMLCanvasElement>(null);
 
+  const { data: settingsData } = useFetch("/api/settings");
+  const weekStart: 0 | 1 = settingsData?.settings?.week_start === 0 ? 0 : 1;
   const stats = dashData?.stats;
   const stock = dashData?.stock ?? 0;
   const frozenToday = !!dashData?.frozenToday;
@@ -178,10 +180,12 @@ export default function DashboardPage() {
   const wkSes = stats?.weekSessions ?? 0;
   const delta = lastWk.minutes > 0 ? Math.round(((wkMin - lastWk.minutes) / lastWk.minutes) * 100) : (wkMin > 0 ? 100 : 0);
   const topSubj = (stats?.bySubject || []).reduce((m: any, s: any) => (s.minutes > (m?.minutes ?? -1) ? s : m), null);
-  const monday = new Date(); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const sunday = new Date(monday); sunday.setDate(sunday.getDate() + 6);
+  const weekOrigin = new Date();
+  const weekOffset = weekStart === 0 ? weekOrigin.getDay() : (weekOrigin.getDay() + 6) % 7;
+  weekOrigin.setDate(weekOrigin.getDate() - weekOffset);
+  const weekEnd = new Date(weekOrigin); weekEnd.setDate(weekEnd.getDate() + 6);
   const fmtD = (d: Date) => d.toLocaleDateString("en", { month: "short", day: "numeric" });
-  const verdict = activeDays >= 6 ? "Unstoppable week" : activeDays >= 4 ? "Strong week" : activeDays >= 2 ? "Good momentum" : activeDays === 1 ? "Every big week starts with one session" : "Quiet week — Monday is a fresh start";
+  const verdict = activeDays >= 6 ? "Unstoppable week" : activeDays >= 4 ? "Strong week" : activeDays >= 2 ? "Good momentum" : activeDays === 1 ? "Every big week starts with one session" : `Quiet week — ${weekStart === 0 ? "Sunday" : "Monday"} is a fresh start`;
 
   return (
     <div className="grid" style={{ gap: 20 }}>
@@ -254,8 +258,8 @@ export default function DashboardPage() {
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
             <div>
-              <h2 style={{ fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>Sunday review <Coffee size={15} style={{ color: "var(--muted)" }} /></h2>
-              <div style={{ fontSize: 12.5, color: "var(--muted)" }}>Week of {fmtD(monday)} – {fmtD(sunday)}</div>
+              <h2 style={{ fontSize: 15, display: "flex", alignItems: "center", gap: 6 }}>Weekly review <Coffee size={15} style={{ color: "var(--muted)" }} /></h2>
+              <div style={{ fontSize: 12.5, color: "var(--muted)" }}>Week of {fmtD(weekOrigin)} – {fmtD(weekEnd)}</div>
             </div>
             <span className="badge" style={delta >= 0 ? { background: "#10b98122", color: "#10b981" } : { background: "var(--accent-soft)", color: "var(--muted)" }}>
               {delta >= 0 ? `+${delta}%` : `-${Math.abs(delta)}%`} vs last week
@@ -363,7 +367,7 @@ export default function DashboardPage() {
       {/* Heatmap */}
       <div className="card">
         <h2 style={{ fontSize: 15, marginBottom: 12 }}>Consistency heatmap — last 20 weeks</h2>
-        <Heatmap data={stats?.heat || []} />
+        <Heatmap data={stats?.heat || []} weekStart={weekStart} />
       </div>
 
       <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Share your progress">
