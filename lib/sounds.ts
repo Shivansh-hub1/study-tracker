@@ -302,6 +302,7 @@ export function isSoundEnabled(): boolean {
 export function setSoundEnabled(on: boolean) {
   try { localStorage.setItem(FF_SOUND_KEY, on ? "1" : "0"); } catch {}
   soundEngine.setEnabled(on);
+  try { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ff:sound", { detail: on })); } catch {}
 }
 
 export function playSound(type: FFPlaySound) {

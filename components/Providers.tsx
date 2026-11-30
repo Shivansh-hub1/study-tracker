@@ -35,8 +35,9 @@ export function useTheme() {
   return useContext(ThemeContext);
 }
 
-/* ---------------- Navigation Style ---------------- */
+/* ---------------- Navigation & App Preferences ---------------- */
 export type NavStyle = "floating" | "sidebar";
+export type MotionMode = "full" | "reduced";
 export const NAV_STYLES = [
   { id: "floating" as const, name: "Floating Top Bar", desc: "Floats on top with settings in the corner" },
   { id: "sidebar" as const, name: "Classic Sidebar", desc: "Full-height left navigation rail" },
@@ -46,11 +47,43 @@ function normalizeNavStyle(v: string | null | undefined): NavStyle {
   return v === "sidebar" || v === "floating" ? v : "floating";
 }
 
-type NavStyleCtx = { navStyle: NavStyle; setNavStyle: (s: NavStyle) => void };
-const NavStyleContext = createContext<NavStyleCtx>({ navStyle: "floating", setNavStyle: () => {} });
+function normalizeMotion(v: string | null | undefined): MotionMode {
+  return v === "reduced" || v === "full" ? v : "full";
+}
+
+type PrefsCtx = {
+  navStyle: NavStyle;
+  setNavStyle: (s: NavStyle) => void;
+  navAutoHide: boolean;
+  setNavAutoHide: (v: boolean) => void;
+  motion: MotionMode;
+  setMotion: (m: MotionMode) => void;
+  showQuotes: boolean;
+  setShowQuotes: (v: boolean) => void;
+  showDaysLeft: boolean;
+  setShowDaysLeft: (v: boolean) => void;
+};
+
+const PrefsContext = createContext<PrefsCtx>({
+  navStyle: "floating",
+  setNavStyle: () => {},
+  navAutoHide: false,
+  setNavAutoHide: () => {},
+  motion: "full",
+  setMotion: () => {},
+  showQuotes: true,
+  setShowQuotes: () => {},
+  showDaysLeft: true,
+  setShowDaysLeft: () => {},
+});
+
+export function usePrefs() {
+  return useContext(PrefsContext);
+}
 
 export function useNavStyle() {
-  return useContext(NavStyleContext);
+  const { navStyle, setNavStyle } = useContext(PrefsContext);
+  return { navStyle, setNavStyle };
 }
 
 /* ---------------- Toast ---------------- */
@@ -67,19 +100,36 @@ let toastId = 0;
 export function Providers({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState("dark");
   const [navStyle, setNavStyleState] = useState<NavStyle>("floating");
+  const [navAutoHide, setNavAutoHideState] = useState(false);
+  const [motion, setMotionState] = useState<MotionMode>("full");
+  const [showQuotes, setShowQuotesState] = useState(true);
+  const [showDaysLeft, setShowDaysLeftState] = useState(true);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
     let t = "dark";
     let n: NavStyle = "floating";
+    let ah = false;
+    let m: MotionMode = "full";
+    let sq = true;
+    let sd = true;
     try {
       t = localStorage.getItem("ff_theme") || "dark";
       n = normalizeNavStyle(localStorage.getItem("ff_nav_style"));
+      ah = localStorage.getItem("ff_nav_autohide") === "1";
+      m = normalizeMotion(localStorage.getItem("ff_motion"));
+      sq = localStorage.getItem("ff_show_quotes") !== "0";
+      sd = localStorage.getItem("ff_show_days_left") !== "0";
     } catch {}
     setThemeState(t);
     setNavStyleState(n);
+    setNavAutoHideState(ah);
+    setMotionState(m);
+    setShowQuotesState(sq);
+    setShowDaysLeftState(sd);
     document.documentElement.setAttribute("data-theme", t);
     document.documentElement.setAttribute("data-nav", n);
+    document.documentElement.setAttribute("data-motion", m);
   }, []);
 
   const setTheme = useCallback((t: string) => {
@@ -95,6 +145,28 @@ export function Providers({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute("data-nav", next);
   }, []);
 
+  const setNavAutoHide = useCallback((v: boolean) => {
+    setNavAutoHideState(v);
+    try { localStorage.setItem("ff_nav_autohide", v ? "1" : "0"); } catch {}
+  }, []);
+
+  const setMotion = useCallback((m: MotionMode) => {
+    const next = normalizeMotion(m);
+    setMotionState(next);
+    try { localStorage.setItem("ff_motion", next); } catch {}
+    document.documentElement.setAttribute("data-motion", next);
+  }, []);
+
+  const setShowQuotes = useCallback((v: boolean) => {
+    setShowQuotesState(v);
+    try { localStorage.setItem("ff_show_quotes", v ? "1" : "0"); } catch {}
+  }, []);
+
+  const setShowDaysLeft = useCallback((v: boolean) => {
+    setShowDaysLeftState(v);
+    try { localStorage.setItem("ff_show_days_left", v ? "1" : "0"); } catch {}
+  }, []);
+
   const toast = useCallback((msg: string, kind: Toast["kind"] = "info") => {
     const id = ++toastId;
     setToasts((ts) => [...ts, { id, msg, kind }]);
@@ -102,12 +174,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   const themeVal = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
-  const navVal = useMemo(() => ({ navStyle, setNavStyle }), [navStyle, setNavStyle]);
+  const prefsVal = useMemo(
+    () => ({ navStyle, setNavStyle, navAutoHide, setNavAutoHide, motion, setMotion, showQuotes, setShowQuotes, showDaysLeft, setShowDaysLeft }),
+    [navStyle, setNavStyle, navAutoHide, setNavAutoHide, motion, setMotion, showQuotes, setShowQuotes, showDaysLeft, setShowDaysLeft]
+  );
   const toastVal = useMemo(() => ({ toast }), [toast]);
 
   return (
     <ThemeContext.Provider value={themeVal}>
-      <NavStyleContext.Provider value={navVal}>
+      <PrefsContext.Provider value={prefsVal}>
         <ToastContext.Provider value={toastVal}>
           {children}
           <div className="toasts">
@@ -118,7 +193,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             ))}
           </div>
         </ToastContext.Provider>
-      </NavStyleContext.Provider>
+      </PrefsContext.Provider>
     </ThemeContext.Provider>
   );
 }

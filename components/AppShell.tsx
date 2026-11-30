@@ -11,7 +11,7 @@ import { Volume2, VolumeX, ShoppingBag } from "lucide-react";
 import { playSound, isSoundEnabled, setSoundEnabled } from "@/lib/sounds";
 const DevQuoteBar = dynamic(() => import("./DevQuoteBar"), { ssr: false });
 import { usePathname } from "next/navigation";
-import { useNavStyle, useToast } from "./Providers";
+import { usePrefs, useToast } from "./Providers";
 import { useOfflineStatus, flushOutbox, loadOutbox } from "@/lib/offline";
 import { useFetch, api } from "@/lib/client";
 import {
@@ -94,12 +94,13 @@ function positionPopoverFallback(trigger: HTMLElement | null, pop: HTMLElement |
 export default function AppShell({ user, children }: { user: Me; children: React.ReactNode }) {
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
-  const { navStyle } = useNavStyle();
+  const { navStyle, navAutoHide, showQuotes, showDaysLeft } = usePrefs();
 
   const { data: shopData } = useFetch("/api/shop");
   const [open, setOpen] = useState(false);
   const [menuPopOpen, setMenuPopOpen] = useState(false);
   const [morePopOpen, setMorePopOpen] = useState(false);
+  const [navHidden, setNavHidden] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
   const [flair, setFlair] = useState<{ avatar: string; title: string }>({ avatar: "", title: "" });
@@ -108,7 +109,12 @@ export default function AppShell({ user, children }: { user: Me; children: React
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const morePopRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setSoundOn(isSoundEnabled()); }, []);
+  useEffect(() => {
+    setSoundOn(isSoundEnabled());
+    const onSound = (e: Event) => setSoundOn(Boolean((e as CustomEvent).detail));
+    window.addEventListener("ff:sound", onSound);
+    return () => window.removeEventListener("ff:sound", onSound);
+  }, []);
 
   // Offline app shell: register the service worker in production
   useEffect(() => {
@@ -141,8 +147,27 @@ export default function AppShell({ user, children }: { user: Me; children: React
 
   useEffect(() => {
     setOpen(false);
+    setNavHidden(false);
     closeFloatingPopovers();
   }, [pathname, navStyle, closeFloatingPopovers]);
+
+  // Optional auto-hide for floating navbar when scrolling down
+  useEffect(() => {
+    if (navStyle !== "floating" || !navAutoHide || typeof window === "undefined") {
+      setNavHidden(false);
+      return;
+    }
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const y = Math.max(0, Math.min(window.scrollY, maxY));
+      if (y === lastY) return;
+      setNavHidden(y > lastY && y > 72);
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [navStyle, navAutoHide]);
 
   // Synchronize popover attribute and native toggle events between narrow menu and desktop "More"
   useEffect(() => {
@@ -318,7 +343,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
           </aside>
         </>
       ) : (
-        <header className="fnav-wrap no-print">
+        <header className={`fnav-wrap no-print ${navHidden && !menuPopOpen && !morePopOpen ? "fnav-wrap-hidden" : ""}`}>
           <Link href={user.role === "guest" ? "/timer" : "/dashboard"} className="fnav-pill fnav-brand" onClick={() => playSound("click")}>
             <span className="fnav-logo"><GraduationCap size={17} aria-hidden="true" /></span>
             <span>Focus<span className={ownedItem("anim_title") ? "glow-text brand-anim" : "glow-text"}>Flow</span></span>
@@ -424,8 +449,12 @@ export default function AppShell({ user, children }: { user: Me; children: React
             <h1>{NAV.find((n) => pathname.startsWith(n.href))?.label ?? (pathname.startsWith("/admin") ? "Admin Panel" : "FocusFlow")}</h1>
             <div className="sub">
               <span suppressHydrationWarning>{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
-              <span>·</span>
-              <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)" }}>{daysLeft} days left in {now.getFullYear()}</span>
+              {showDaysLeft && (
+                <>
+                  <span>·</span>
+                  <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)" }}>{daysLeft} days left in {now.getFullYear()}</span>
+                </>
+              )}
             </div>
           </div>
           <DailyGoalRing />
@@ -434,7 +463,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
           </button>
           <OfflineBadge />
         </div>
-        <DevQuoteBar />
+        {showQuotes && <DevQuoteBar />}
         {children}
         <AchievementPopup />
         <Pet />

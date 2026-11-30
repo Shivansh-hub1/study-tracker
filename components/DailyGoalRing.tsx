@@ -33,6 +33,15 @@ export default function DailyGoalRing() {
     } catch {}
   }, [settingsData]);
 
+  useEffect(() => {
+    const onGoal = (e: Event) => {
+      const next = Number((e as CustomEvent).detail);
+      if (next >= 15 && next <= 720) setTargetMin(next);
+    };
+    window.addEventListener("ff:goal-updated", onGoal);
+    return () => window.removeEventListener("ff:goal-updated", onGoal);
+  }, []);
+
   const pct = Math.min(1, Math.max(0, todayMin / Math.max(1, targetMin)));
   const isDone = todayMin >= targetMin;
   const size = 30;
