@@ -7,6 +7,9 @@ import { sanitizeEntryInput } from "@/lib/expenses";
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
+const SELECT_SQL =
+  "SELECT id, user_id, COALESCE(type, 'expense') as type, title, amount, category, COALESCE(NULLIF(source, ''), 'UPI') as source, spent_at, notes, created_at FROM expenses";
+
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -17,7 +20,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const db = await getDb();
-  const existing = await db.get<any>("SELECT * FROM expenses WHERE id = ? AND user_id = ?", id, user.id);
+  const existing = await db.get<any>(`${SELECT_SQL} WHERE id = ? AND user_id = ?`, id, user.id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const body = await req.json().catch(() => ({}));
@@ -37,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     id,
     user.id
   );
-  const expense = await db.get("SELECT * FROM expenses WHERE id = ?", id);
+  const expense = await db.get(`${SELECT_SQL} WHERE id = ?`, id);
   return NextResponse.json({ expense });
 }
 

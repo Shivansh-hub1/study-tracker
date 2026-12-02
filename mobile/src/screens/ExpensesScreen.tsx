@@ -1,14 +1,17 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Alert, TouchableOpacity } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { EXPENSE_CATS, INCOME_CATS, INCOME_SOURCES, PAYMENT_SOURCES, EntryType } from "../../../lib/expenses";
+import {
+  EXPENSE_CATS, INCOME_CATS, INCOME_SOURCES, PAYMENT_SOURCES, EntryType, summarizeEntries,
+} from "../../../lib/expenses";
 import { useApp } from "../context";
 import { api } from "../api";
 import { TABULAR } from "../theme";
 import {
-  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
-  ProgressBar, SectionTitle, SegmentedControl, StatTile,
+  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
+  ProgressBar, ScreenHeader, SectionTitle, SegmentedControl, StatTile,
 } from "../ui";
 
 const CAT_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -113,7 +116,9 @@ export function ExpensesScreen() {
   const switchModalType = (t: EntryType) => {
     setEntryType(t);
     setCategory(t === "income" ? "Allowance" : "Books");
-    if (!editingId) setSource(t === "income" ? "Bank" : "UPI");
+    if (!editingId && (!source.trim() || source === "Bank" || source === "UPI")) {
+      setSource(t === "income" ? "Bank" : "UPI");
+    }
   };
 
   const saveEntry = async () => {
@@ -135,10 +140,14 @@ export function ExpensesScreen() {
         spent_at: /^\d{4}-\d{2}-\d{2}$/.test(spentAt) ? spentAt : isoDateOffset(0),
         notes: notes.trim(),
       };
-      if (editingId) {
-        await api(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
-      } else {
-        await api("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
+      const res = editingId
+        ? await api<{ expense?: any }>(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) })
+        : await api<{ expense?: any }>("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
+      if (res?.expense && res.expense.type !== entryType) {
+        Alert.alert(
+          "Server schema mismatch",
+          `Saved "${payload.title}", but server returned type "${res.expense.type || "unknown"}". Please refresh once deployment finishes.`
+        );
       }
       setModalOpen(false);
       await load();
@@ -190,10 +199,14 @@ export function ExpensesScreen() {
     const sumType = (list: typeof norm, kind: EntryType) =>
       list.filter((e) => e.type === kind).reduce((s, e) => s + e.amount, 0);
 
-    const added = sumType(scoped, "income");
-    const spent = sumType(scoped, "expense");
-    const net = added - spent;
-    const allNet = sumType(norm, "income") - sumType(norm, "expense");
+    const base = summarizeEntries(scoped);
+    const allSummary = summarizeEntries(norm);
+
+    const added = base.totalIncome;
+    const spent = base.totalExpense;
+    const net = base.balance;
+    const allNet = allSummary.balance;
+    const bySource = base.bySource;
 
     const monthSpent = norm
       .filter((e) => e.type === "expense" && String(e.spent_at || "").startsWith(monthPrefix))
@@ -205,19 +218,6 @@ export function ExpensesScreen() {
     const dayOfMonth = Math.max(1, new Date().getDate());
     const dailyAvgSpend = monthSpent / dayOfMonth;
     const savingsRate = added > 0 ? Math.round(((added - spent) / added) * 100) : null;
-
-    // Source ledger: money added, spent, net by source
-    const sourceMap = new Map<string, { source: string; added: number; spent: number; count: number }>();
-    for (const e of scoped) {
-      const cur = sourceMap.get(e.source) || { source: e.source, added: 0, spent: 0, count: 0 };
-      if (e.type === "income") cur.added += e.amount;
-      else cur.spent += e.amount;
-      cur.count += 1;
-      sourceMap.set(e.source, cur);
-    }
-    const bySource = Array.from(sourceMap.values())
-      .map((x) => ({ ...x, net: x.added - x.spent }))
-      .sort((a, b) => Math.max(b.added, b.spent) - Math.max(a.added, a.spent));
 
     const allSources = Array.from(new Set(norm.map((e) => e.source)));
 
@@ -306,12 +306,15 @@ export function ExpensesScreen() {
   const selDay = metrics.daily14[Math.min(13, Math.max(0, selDayIdx))];
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: theme.bg }}
-      contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
-    >
-      <SegmentedControl
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      >
+        <ScreenHeader left={<FocusLogo size={30} />} title="Expense Tracker" subtitle="Add money & expenses by source" />
+
+        <SegmentedControl
         value={view}
         onChange={setView}
         options={[
@@ -368,9 +371,10 @@ export function ExpensesScreen() {
           <Btn
             label="+ Add Money"
             variant="tonal"
-            icon={<Ionicons name="arrow-down-circle-outline" size={17} color={theme.accentText} />}
+            icon={<Ionicons name="arrow-down-circle-outline" size={17} color={theme.success} />}
             onPress={() => openModal("income")}
-            style={{ flex: 1 }}
+            style={{ flex: 1, backgroundColor: `${theme.success}1e`, borderColor: `${theme.success}66` }}
+            textStyle={{ color: theme.success }}
           />
           <Btn
             label="- Add Expense"
@@ -384,6 +388,40 @@ export function ExpensesScreen() {
 
       {view === "tracker" ? (
         <>
+          {metrics.bySource.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>
+              {metrics.bySource.map((src) => {
+                const active = sourceFilter === src.source;
+                return (
+                  <TouchableOpacity
+                    key={src.source}
+                    activeOpacity={0.8}
+                    onPress={() => setSourceFilter(active ? "All" : src.source)}
+                    style={{
+                      minWidth: 124,
+                      backgroundColor: active ? theme.accentSoft : theme.card,
+                      borderColor: active ? theme.accent : theme.border,
+                      borderWidth: active ? 1.5 : 1,
+                      borderRadius: 14,
+                      padding: 11,
+                      gap: 3,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                      <Text style={{ color: theme.text, fontWeight: "800", fontSize: 13 }} numberOfLines={1}>{src.source}</Text>
+                      <Ionicons name="wallet-outline" size={13} color={active ? theme.accentText : theme.muted} />
+                    </View>
+                    <Text style={[{ color: src.net >= 0 ? theme.success : theme.danger, fontWeight: "800", fontSize: 15 }, TABULAR]}>
+                      {src.net >= 0 ? `+${fmtMoney(src.net, sym)}` : fmtMoney(src.net, sym)}
+                    </Text>
+                    <Text style={[{ color: theme.muted, fontSize: 10.5 }, TABULAR]}>
+                      +{fmtMoney(src.added, sym)} · -{fmtMoney(src.spent, sym)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
           <Card>
             <SectionTitle
               title="Monthly Expense Budget"
@@ -706,6 +744,31 @@ export function ExpensesScreen() {
           ]}
         />
 
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            backgroundColor: entryType === "income" ? `${theme.success}1a` : `${theme.danger}16`,
+            borderColor: entryType === "income" ? `${theme.success}55` : `${theme.danger}44`,
+            borderWidth: 1,
+            borderRadius: 11,
+            paddingHorizontal: 11,
+            paddingVertical: 8,
+          }}
+        >
+          <Ionicons
+            name={entryType === "income" ? "arrow-down-circle" : "arrow-up-circle"}
+            size={16}
+            color={entryType === "income" ? theme.success : theme.danger}
+          />
+          <Text style={{ color: entryType === "income" ? theme.success : theme.danger, fontSize: 12, fontWeight: "700", flex: 1 }}>
+            {entryType === "income"
+              ? "Adding Money (+): increases wallet balance & source"
+              : "Adding Expense (-): deducts from balance & monthly budget"}
+          </Text>
+        </View>
+
         <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>
           {entryType === "income" ? "RECEIVED INTO / SOURCE" : "PAID FROM SOURCE"}
         </Text>
@@ -782,6 +845,7 @@ export function ExpensesScreen() {
           onPress={saveEntry}
         />
       </BottomSheetModal>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }

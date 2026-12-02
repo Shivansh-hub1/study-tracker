@@ -226,7 +226,7 @@ const MIGRATIONS = [
 ];
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 10) return;
+  if (v >= 11) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) {
       try { await db.run(sql); } catch {}
@@ -304,11 +304,11 @@ async function runMigrations(db: DB, v: number) {
       await db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, spent_at)`);
     } catch {}
   }
-  if (v < 10) {
+  if (v < 11) {
     try { await db.run("ALTER TABLE expenses ADD COLUMN type TEXT NOT NULL DEFAULT 'expense'"); } catch {}
     try { await db.run("ALTER TABLE expenses ADD COLUMN source TEXT NOT NULL DEFAULT 'UPI'"); } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '10')");
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '11')");
 }
 
 async function migrateIfNeeded(db: DB) {

@@ -43,7 +43,7 @@ export function HubScreen() {
       : []),
     { screen: "Settings", title: "Settings & Account", sub: "Profile photo, budget, Pomodoro, themes & security", icon: "settings-outline", highlight: false },
     { screen: "Analytics", title: "Progress & Analytics", sub: "Overview, 30d/12w/6m trends, peak hours & mastery", icon: "stats-chart-outline", highlight: false },
-    { screen: "Expenses", title: "Expense Tracker", sub: "Add money & expenses by source, budgets & cashflow analysis", icon: "wallet-outline", highlight: false },
+    { screen: "Roadmaps", title: "DSA & WebDev Roadmaps", sub: "Structured coding tracks & spaced revision", icon: "map-outline", highlight: false },
     { screen: "Achievements", title: "Achievements & Badges", sub: "Milestones, streaks & XP targets", icon: "trophy-outline", highlight: false },
     { screen: "Shop", title: "XP Shop", sub: "Streak freezes, themes, pets & titles", icon: "cart-outline", highlight: false },
     { screen: "Room", title: "Study Buddy Room", sub: "Synced Pomodoro timer & reactions", icon: "people-outline", highlight: false },

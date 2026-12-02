@@ -236,17 +236,17 @@ export function DashboardScreen() {
             </Card>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => nav.navigate("More", { screen: "Expenses" })}
+            onPress={() => nav.navigate("More", { screen: "Roadmaps" })}
             activeOpacity={0.8}
             style={{ flex: 1 }}
           >
             <Card style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 }}>
               <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="wallet-outline" size={17} color={theme.accentText} />
+                <Ionicons name="map-outline" size={17} color={theme.accentText} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13 }} numberOfLines={1}>Expenses</Text>
-                <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={1}>Cashflow & Sources</Text>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13 }} numberOfLines={1}>Roadmaps</Text>
+                <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={1}>DSA & WebDev</Text>
               </View>
             </Card>
           </TouchableOpacity>
@@ -260,7 +260,7 @@ export function DashboardScreen() {
                 <TouchableOpacity
                   key={idx}
                   activeOpacity={0.75}
-                  onPress={() => nav.navigate(item.href === "/revision" ? "Roadmaps" : "Timer")}
+                  onPress={() => (item.href === "/revision" ? nav.navigate("More", { screen: "Roadmaps" }) : nav.navigate("Timer"))}
                   style={{
                     flexDirection: "row", alignItems: "center", gap: 11,
                     padding: 11, borderRadius: 13, backgroundColor: theme.surface,

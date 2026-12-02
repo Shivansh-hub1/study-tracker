@@ -28,7 +28,7 @@ const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Io
   Home: ["home", "home-outline", "Home"],
   Timer: ["timer", "timer-outline", "Focus"],
   Subjects: ["book", "book-outline", "Subjects"],
-  Roadmaps: ["map", "map-outline", "Roadmaps"],
+  Expenses: ["wallet", "wallet-outline", "Expenses"],
   More: ["grid", "grid-outline", "More"],
 };
 
@@ -216,7 +216,7 @@ function MoreNavigator() {
       <HubStack.Screen name="Admin" component={AdminScreen} options={{ title: "Admin Panel" }} />
       <HubStack.Screen name="Settings" component={SettingsScreen} />
       <HubStack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Progress & Analytics" }} />
-      <HubStack.Screen name="Expenses" component={ExpensesScreen} options={{ title: "Expense Tracker" }} />
+      <HubStack.Screen name="Roadmaps" component={RoadmapsScreen} />
       <HubStack.Screen name="Achievements" component={AchievementsScreen} />
       <HubStack.Screen name="Shop" component={ShopScreen} options={{ title: "XP Shop" }} />
       <HubStack.Screen name="Room" component={RoomScreen} options={{ title: "Study Buddy Room" }} />
@@ -267,7 +267,7 @@ function RootShell() {
         <Tab.Screen name="Home" component={DashboardScreen} />
         <Tab.Screen name="Timer" component={TimerScreen} options={{ title: "Focus" }} />
         <Tab.Screen name="Subjects" component={TasksSubjectsScreen} />
-        <Tab.Screen name="Roadmaps" component={RoadmapsScreen} />
+        <Tab.Screen name="Expenses" component={ExpensesScreen} />
         <Tab.Screen name="More" component={MoreNavigator} />
       </Tab.Navigator>
     </NavigationContainer>

@@ -11,8 +11,8 @@
    Do instead: always run `npx tsc --noEmit` alongside `npm run build` to verify types before finishing.
 2. **[2026-11-30] App layouts target Cloudflare Edge (`runtime = "edge"`)**
    Do instead: avoid Node-only modules in `app/` or `components/` and verify `npm run build` succeeds.
-3. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped `v < 7..9` on existing DBs**
-   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v`, and update both `SCHEMA` and `if (v < N)` when changing tables.
+3. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped `v < 7..9` on existing DBs, and rapid pushes can miss Cloudflare Worker CI auto-builds**
+   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v`, update both `SCHEMA` and `if (v < N)`, and verify Cloudflare Worker build outcome before calling live API changes shipped.
 
 ## Shell & Command Reliability
 1. **[2026-11-30] PowerShell `Get-ChildItem -Recurse -Exclude node_modules` still traverses `node_modules` and unquoted `(app)` paths fail**
