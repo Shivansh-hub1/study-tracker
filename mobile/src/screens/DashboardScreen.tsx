@@ -219,6 +219,39 @@ export function DashboardScreen() {
           </View>
         </Card>
 
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <TouchableOpacity
+            onPress={() => nav.navigate("More", { screen: "Analytics" })}
+            activeOpacity={0.8}
+            style={{ flex: 1 }}
+          >
+            <Card style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 }}>
+              <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="stats-chart-outline" size={17} color={theme.accentText} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13 }} numberOfLines={1}>Progress</Text>
+                <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={1}>Trends & Mastery</Text>
+              </View>
+            </Card>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => nav.navigate("More", { screen: "Expenses" })}
+            activeOpacity={0.8}
+            style={{ flex: 1 }}
+          >
+            <Card style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 }}>
+              <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="wallet-outline" size={17} color={theme.accentText} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13 }} numberOfLines={1}>Expenses</Text>
+                <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={1}>Cashflow & Sources</Text>
+              </View>
+            </Card>
+          </TouchableOpacity>
+        </View>
+
         {smart?.enabled !== false && (smart?.plan?.length || 0) > 0 && (
           <Card>
             <SectionTitle title="Smart Plan" right={<BadgePill label="Auto" tone="accent" icon="sparkles" />} />

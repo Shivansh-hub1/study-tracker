@@ -1,15 +1,15 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Alert, TouchableOpacity } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { EXPENSE_CATS, INCOME_CATS, INCOME_SOURCES, PAYMENT_SOURCES, EntryType } from "../../../lib/expenses";
 import { useApp } from "../context";
 import { api } from "../api";
 import { TABULAR } from "../theme";
 import {
-  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, ProgressBar, SectionTitle, StatTile,
+  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
+  ProgressBar, SectionTitle, SegmentedControl, StatTile,
 } from "../ui";
-
-const EXPENSE_CATS = ["Books", "Courses", "Exams", "Gear", "Hostel/Food", "Other"] as const;
 
 const CAT_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   Books: "book-outline",
@@ -17,25 +17,58 @@ const CAT_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   Exams: "document-text-outline",
   Gear: "laptop-outline",
   "Hostel/Food": "cafe-outline",
+  Transport: "bus-outline",
+  Subscriptions: "card-outline",
+  Allowance: "gift-outline",
+  Salary: "briefcase-outline",
+  Freelance: "code-slash-outline",
+  Scholarship: "ribbon-outline",
+  Refund: "refresh-circle-outline",
+  Gift: "sparkles-outline",
   Other: "pricetag-outline",
 };
 
 function fmtMoney(n: number, sym: string): string {
-  const v = Math.round((Number(n) || 0) * 100) / 100;
-  return `${sym}${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  const neg = n < 0;
+  const v = Math.round(Math.abs(Number(n) || 0) * 100) / 100;
+  const s = `${sym}${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  return neg ? `-${s}` : s;
+}
+
+function isoDateOffset(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export function ExpensesScreen() {
   const { theme, uiPrefs } = useApp();
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [filterCat, setFilterCat] = useState<string>("All");
+  const [entries, setEntries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<"tracker" | "analysis">("tracker");
+  const [scope, setScope] = useState<"month" | "all">("month");
 
+  // Filters
+  const [typeFilter, setTypeFilter] = useState<"all" | "expense" | "income">("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("All");
+  const [query, setQuery] = useState("");
+
+  // Analysis inspection state
+  const [selMonthIdx, setSelMonthIdx] = useState<number>(5);
+  const [selDayIdx, setSelDayIdx] = useState<number>(13);
+
+  // Add / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [entryType, setEntryType] = useState<EntryType>("expense");
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState<string>("Books");
-  const [spentAt, setSpentAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [source, setSource] = useState("UPI");
+  const [category, setCategory] = useState("Books");
+  const [spentAt, setSpentAt] = useState(() => isoDateOffset(0));
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -43,9 +76,9 @@ export function ExpensesScreen() {
     setLoading(true);
     try {
       const res = await api<{ expenses: any[] }>("/api/expenses");
-      setExpenses(res.expenses || []);
+      setEntries(res.expenses || []);
     } catch (e: any) {
-      Alert.alert("Sync error", e?.message || "Could not load expenses");
+      Alert.alert("Sync error", e?.message || "Could not load finances");
     } finally {
       setLoading(false);
     }
@@ -53,244 +86,701 @@ export function ExpensesScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const addExpense = async () => {
-    const num = Number(amount);
-    if (!title.trim()) {
-      Alert.alert("Missing title", "Enter what you spent on.");
-      return;
+  const openModal = (kind: EntryType, existing?: any) => {
+    if (existing) {
+      const t: EntryType = existing.type === "income" ? "income" : "expense";
+      setEditingId(existing.id);
+      setEntryType(t);
+      setTitle(existing.title || "");
+      setAmount(String(existing.amount || ""));
+      setSource(existing.source || (t === "income" ? "Bank" : "UPI"));
+      setCategory(existing.category || (t === "income" ? "Allowance" : "Books"));
+      setSpentAt(existing.spent_at || isoDateOffset(0));
+      setNotes(existing.notes || "");
+    } else {
+      setEditingId(null);
+      setEntryType(kind);
+      setTitle("");
+      setAmount("");
+      setSource(kind === "income" ? "Bank" : "UPI");
+      setCategory(kind === "income" ? "Allowance" : "Books");
+      setSpentAt(isoDateOffset(0));
+      setNotes("");
     }
+    setModalOpen(true);
+  };
+
+  const switchModalType = (t: EntryType) => {
+    setEntryType(t);
+    setCategory(t === "income" ? "Allowance" : "Books");
+    if (!editingId) setSource(t === "income" ? "Bank" : "UPI");
+  };
+
+  const saveEntry = async () => {
+    const num = Number(amount);
+    const cleanSource = source.trim() || (entryType === "income" ? "Bank" : "UPI");
+    const finalTitle = title.trim() || `${cleanSource} (${category})`;
     if (!Number.isFinite(num) || num <= 0) {
       Alert.alert("Invalid amount", "Enter a positive amount.");
       return;
     }
     setSaving(true);
     try {
-      await api("/api/expenses", {
-        method: "POST",
-        body: JSON.stringify({
-          title: title.trim(),
-          amount: num,
-          category,
-          spent_at: /^\d{4}-\d{2}-\d{2}$/.test(spentAt) ? spentAt : new Date().toISOString().slice(0, 10),
-          notes: notes.trim(),
-        }),
-      });
+      const payload = {
+        type: entryType,
+        title: finalTitle,
+        amount: num,
+        category,
+        source: cleanSource,
+        spent_at: /^\d{4}-\d{2}-\d{2}$/.test(spentAt) ? spentAt : isoDateOffset(0),
+        notes: notes.trim(),
+      };
+      if (editingId) {
+        await api(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
+      } else {
+        await api("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
+      }
       setModalOpen(false);
-      setTitle("");
-      setAmount("");
-      setNotes("");
       await load();
     } catch (e: any) {
-      Alert.alert("Save failed", e?.message || "Could not save expense");
+      Alert.alert("Save failed", e?.message || "Could not save transaction");
     } finally {
       setSaving(false);
     }
   };
 
-  const deleteExpense = (item: any) => {
-    Alert.alert("Delete expense?", `Remove "${item.title}" (${fmtMoney(item.amount, uiPrefs.currency)})?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await api(`/api/expenses/${item.id}`, { method: "DELETE" });
-            await load();
-          } catch (e: any) {
-            Alert.alert("Delete failed", e?.message || "Could not delete expense");
-          }
+  const deleteEntry = (item: any) => {
+    const sym = uiPrefs.currency || "₹";
+    Alert.alert(
+      "Delete entry?",
+      `Remove "${item.title}" (${item.type === "income" ? "+" : "-"}${fmtMoney(item.amount, sym)})?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await api(`/api/expenses/${item.id}`, { method: "DELETE" });
+              await load();
+            } catch (e: any) {
+              Alert.alert("Delete failed", e?.message || "Could not delete entry");
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const sym = uiPrefs.currency || "₹";
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = isoDateOffset(0);
   const monthPrefix = todayStr.slice(0, 7);
 
-  const monthExpenses = expenses.filter((e) => String(e.spent_at || "").startsWith(monthPrefix));
-  const monthTotal = monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const todayTotal = expenses.filter((e) => e.spent_at === todayStr).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const metrics = useMemo(() => {
+    const norm = entries.map((e) => ({
+      ...e,
+      type: e.type === "income" ? "income" : "expense",
+      source: String(e.source || "UPI").trim() || "UPI",
+      amount: Number(e.amount) || 0,
+    }));
+    const scoped = scope === "month"
+      ? norm.filter((e) => String(e.spent_at || "").startsWith(monthPrefix))
+      : norm;
+
+    const sumType = (list: typeof norm, kind: EntryType) =>
+      list.filter((e) => e.type === kind).reduce((s, e) => s + e.amount, 0);
+
+    const added = sumType(scoped, "income");
+    const spent = sumType(scoped, "expense");
+    const net = added - spent;
+    const allNet = sumType(norm, "income") - sumType(norm, "expense");
+
+    const monthSpent = norm
+      .filter((e) => e.type === "expense" && String(e.spent_at || "").startsWith(monthPrefix))
+      .reduce((s, e) => s + e.amount, 0);
+    const todaySpent = norm
+      .filter((e) => e.type === "expense" && e.spent_at === todayStr)
+      .reduce((s, e) => s + e.amount, 0);
+
+    const dayOfMonth = Math.max(1, new Date().getDate());
+    const dailyAvgSpend = monthSpent / dayOfMonth;
+    const savingsRate = added > 0 ? Math.round(((added - spent) / added) * 100) : null;
+
+    // Source ledger: money added, spent, net by source
+    const sourceMap = new Map<string, { source: string; added: number; spent: number; count: number }>();
+    for (const e of scoped) {
+      const cur = sourceMap.get(e.source) || { source: e.source, added: 0, spent: 0, count: 0 };
+      if (e.type === "income") cur.added += e.amount;
+      else cur.spent += e.amount;
+      cur.count += 1;
+      sourceMap.set(e.source, cur);
+    }
+    const bySource = Array.from(sourceMap.values())
+      .map((x) => ({ ...x, net: x.added - x.spent }))
+      .sort((a, b) => Math.max(b.added, b.spent) - Math.max(a.added, a.spent));
+
+    const allSources = Array.from(new Set(norm.map((e) => e.source)));
+
+    const groupByCat = (kind: EntryType) => {
+      const m = new Map<string, number>();
+      for (const e of scoped) {
+        if (e.type !== kind) continue;
+        const c = e.category || "Other";
+        m.set(c, (m.get(c) || 0) + e.amount);
+      }
+      return Array.from(m.entries())
+        .map(([cat, total]) => ({ cat, total }))
+        .sort((a, b) => b.total - a.total);
+    };
+
+    // Last 6 months cashflow
+    const now = new Date();
+    const monthly = Array.from({ length: 6 }, (_, idx) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleString("en", { month: "short" });
+      const rows = norm.filter((e) => String(e.spent_at || "").startsWith(ym));
+      const inc = sumType(rows, "income");
+      const exp = sumType(rows, "expense");
+      return { ym, label, inc, exp, net: inc - exp };
+    });
+
+    // Last 14 days cashflow
+    const daily14 = Array.from({ length: 14 }, (_, idx) => {
+      const ds = isoDateOffset(13 - idx);
+      const rows = norm.filter((e) => e.spent_at === ds);
+      return { date: ds, inc: sumType(rows, "income"), exp: sumType(rows, "expense") };
+    });
+
+    const topExpenses = scoped
+      .filter((e) => e.type === "expense")
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+
+    return {
+      norm, scoped, added, spent, net, allNet,
+      monthSpent, todaySpent, dailyAvgSpend, savingsRate,
+      bySource, allSources,
+      expenseCats: groupByCat("expense"),
+      incomeCats: groupByCat("income"),
+      monthly, daily14, topExpenses,
+    };
+  }, [entries, monthPrefix, scope, todayStr]);
+
   const budget = Math.max(1, uiPrefs.monthlyBudget || 5000);
-  const budgetRatio = monthTotal / budget;
-  const remaining = budget - monthTotal;
+  const budgetRatio = metrics.monthSpent / budget;
+  const budgetLeft = budget - metrics.monthSpent;
 
-  const byCategory = EXPENSE_CATS.map((c) => ({
-    cat: c,
-    total: monthExpenses.filter((e) => e.category === c).reduce((s, e) => s + (Number(e.amount) || 0), 0),
-  })).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return metrics.norm.filter((e) => {
+      if (scope === "month" && !String(e.spent_at || "").startsWith(monthPrefix)) return false;
+      if (typeFilter !== "all" && e.type !== typeFilter) return false;
+      if (sourceFilter !== "All" && e.source !== sourceFilter) return false;
+      if (q && !`${e.title} ${e.source} ${e.category} ${e.notes || ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [metrics.norm, monthPrefix, query, scope, sourceFilter, typeFilter]);
 
-  const visible = filterCat === "All" ? expenses : expenses.filter((e) => e.category === filterCat);
+  const modalSources = useMemo(() => {
+    const presets: readonly string[] = entryType === "income" ? INCOME_SOURCES : PAYMENT_SOURCES;
+    return Array.from(new Set([...presets, ...metrics.allSources, source].filter(Boolean)));
+  }, [entryType, metrics.allSources, source]);
+
+  const modalCats: readonly string[] = entryType === "income" ? INCOME_CATS : EXPENSE_CATS;
 
   const inputStyle = {
     backgroundColor: theme.surface,
     borderColor: theme.border,
     borderWidth: 1,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
     color: theme.text,
     fontSize: 14.5,
   };
 
+  const maxMonthlyVal = Math.max(1, ...metrics.monthly.flatMap((m) => [m.inc, m.exp]));
+  const maxDailyVal = Math.max(1, ...metrics.daily14.flatMap((d) => [d.inc, d.exp]));
+  const selMonth = metrics.monthly[Math.min(5, Math.max(0, selMonthIdx))];
+  const selDay = metrics.daily14[Math.min(13, Math.max(0, selDayIdx))];
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
-      contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 36 }}
+      contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
     >
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <StatTile label="THIS MONTH" value={fmtMoney(monthTotal, sym)} sub={`${monthExpenses.length} entries`} icon="wallet" color={theme.accent} />
-        <StatTile label="TODAY" value={fmtMoney(todayTotal, sym)} sub={todayStr.slice(5)} icon="today" color={theme.success} />
+      <SegmentedControl
+        value={view}
+        onChange={setView}
+        options={[
+          { id: "tracker", label: "Wallet & Entries" },
+          { id: "analysis", label: "Full Analysis" },
+        ]}
+      />
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Chip label="This Month" active={scope === "month"} onPress={() => setScope("month")} />
+          <Chip label="All Time" active={scope === "all"} onPress={() => setScope("all")} />
+        </View>
+        <BadgePill label={`Wallet ${fmtMoney(metrics.allNet, sym)}`} tone={metrics.allNet >= 0 ? "success" : "danger"} />
       </View>
 
       <Card elevated>
-        <SectionTitle
-          title="Monthly Budget"
-          right={
-            <BadgePill
-              label={remaining >= 0 ? `${fmtMoney(remaining, sym)} left` : `Over ${fmtMoney(-remaining, sym)}`}
-              tone={budgetRatio > 1 ? "danger" : budgetRatio > 0.8 ? "warn" : "success"}
-            />
-          }
-        />
-        <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 6 }}>
-          <Text style={[{ color: theme.text, fontWeight: "700", fontSize: 13.5 }, TABULAR]}>
-            {fmtMoney(monthTotal, sym)} / {fmtMoney(budget, sym)}
-          </Text>
-          <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>{Math.round(budgetRatio * 100)}%</Text>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <View>
+            <Text style={{ color: theme.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.7 }}>
+              {scope === "month" ? "MONTHLY NET CASHFLOW" : "OVERALL BALANCE"}
+            </Text>
+            <Text
+              style={[
+                { color: metrics.net >= 0 ? theme.text : theme.danger, fontSize: 28, fontWeight: "800", marginTop: 2 },
+                TABULAR,
+              ]}
+            >
+              {metrics.net > 0 ? `+${fmtMoney(metrics.net, sym)}` : fmtMoney(metrics.net, sym)}
+            </Text>
+          </View>
+          <BadgePill
+            label={metrics.savingsRate !== null ? `${metrics.savingsRate}% saved` : "No income"}
+            tone={metrics.savingsRate !== null && metrics.savingsRate >= 20 ? "success" : "muted"}
+          />
         </View>
-        <ProgressBar
-          ratio={budgetRatio}
-          color={budgetRatio > 1 ? theme.danger : budgetRatio > 0.8 ? theme.warn : theme.success}
-          height={9}
-        />
-        <Btn
-          label="Add Expense"
-          variant="primary"
-          icon={<Ionicons name="add-circle-outline" size={18} color={theme.onAccent} />}
-          onPress={() => setModalOpen(true)}
-          style={{ marginTop: 12 }}
-        />
+
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+          <View style={{ flex: 1, backgroundColor: theme.surface, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: theme.border }}>
+            <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700" }}>MONEY ADDED</Text>
+            <Text style={[{ color: theme.success, fontSize: 17, fontWeight: "800", marginTop: 2 }, TABULAR]}>
+              +{fmtMoney(metrics.added, sym)}
+            </Text>
+          </View>
+          <View style={{ flex: 1, backgroundColor: theme.surface, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: theme.border }}>
+            <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700" }}>EXPENSES</Text>
+            <Text style={[{ color: theme.danger, fontSize: 17, fontWeight: "800", marginTop: 2 }, TABULAR]}>
+              -{fmtMoney(metrics.spent, sym)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+          <Btn
+            label="+ Add Money"
+            variant="tonal"
+            icon={<Ionicons name="arrow-down-circle-outline" size={17} color={theme.accentText} />}
+            onPress={() => openModal("income")}
+            style={{ flex: 1 }}
+          />
+          <Btn
+            label="- Add Expense"
+            variant="primary"
+            icon={<Ionicons name="arrow-up-circle-outline" size={17} color={theme.onAccent} />}
+            onPress={() => openModal("expense")}
+            style={{ flex: 1 }}
+          />
+        </View>
       </Card>
 
-      {byCategory.length > 0 && (
-        <Card>
-          <SectionTitle title="Monthly Split by Category" />
-          <View style={{ gap: 9 }}>
-            {byCategory.map((row) => (
-              <View key={row.cat}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <Ionicons name={CAT_ICON[row.cat] || "pricetag-outline"} size={14} color={theme.accentText} />
-                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>{row.cat}</Text>
-                  </View>
-                  <Text style={[{ color: theme.muted, fontSize: 12.5 }, TABULAR]}>{fmtMoney(row.total, sym)}</Text>
-                </View>
-                <ProgressBar ratio={row.total / Math.max(1, monthTotal)} color={theme.accent} height={6} />
+      {view === "tracker" ? (
+        <>
+          <Card>
+            <SectionTitle
+              title="Monthly Expense Budget"
+              right={
+                <BadgePill
+                  label={budgetLeft >= 0 ? `${fmtMoney(budgetLeft, sym)} left` : `Over ${fmtMoney(-budgetLeft, sym)}`}
+                  tone={budgetRatio > 1 ? "danger" : budgetRatio > 0.8 ? "warn" : "success"}
+                />
+              }
+            />
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 6 }}>
+              <Text style={[{ color: theme.text, fontWeight: "700", fontSize: 13 }, TABULAR]}>
+                {fmtMoney(metrics.monthSpent, sym)} / {fmtMoney(budget, sym)}
+              </Text>
+              <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>{Math.round(budgetRatio * 100)}%</Text>
+            </View>
+            <ProgressBar
+              ratio={budgetRatio}
+              color={budgetRatio > 1 ? theme.danger : budgetRatio > 0.8 ? theme.warn : theme.success}
+              height={8}
+            />
+          </Card>
+
+          {metrics.allSources.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              <Chip label="All Sources" active={sourceFilter === "All"} onPress={() => setSourceFilter("All")} />
+              {metrics.allSources.map((src) => (
+                <Chip key={src} label={src} icon="wallet-outline" active={sourceFilter === src} onPress={() => setSourceFilter(src)} />
+              ))}
+            </ScrollView>
+          )}
+
+          <Card>
+            <SectionTitle title="Transactions" right={<Text style={{ color: theme.muted, fontSize: 12 }}>{filtered.length} entries</Text>} />
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+              <Chip label="All" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />
+              <Chip label="Expenses" active={typeFilter === "expense"} onPress={() => setTypeFilter("expense")} />
+              <Chip label="Money Added" active={typeFilter === "income"} onPress={() => setTypeFilter("income")} />
+            </View>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search title, source, category, notes..."
+              placeholderTextColor={theme.muted}
+              style={[inputStyle, { marginBottom: 12 }]}
+            />
+
+            {!filtered.length ? (
+              <EmptyState icon="receipt-outline" title="No matching entries" hint="Tap '+ Add Money' or '- Add Expense' above to record your cashflow with source." />
+            ) : (
+              <View style={{ gap: 8 }}>
+                {filtered.map((e) => {
+                  const isInc = e.type === "income";
+                  return (
+                    <TouchableOpacity
+                      key={e.id}
+                      activeOpacity={0.78}
+                      onPress={() => openModal(e.type, e)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                        backgroundColor: theme.surface,
+                        borderRadius: 12,
+                        padding: 10,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 38, height: 38, borderRadius: 10,
+                          backgroundColor: isInc ? `${theme.success}22` : theme.accentSoft,
+                          alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        <Ionicons
+                          name={CAT_ICON[e.category] || (isInc ? "arrow-down-circle-outline" : "pricetag-outline")}
+                          size={18}
+                          color={isInc ? theme.success : theme.accentText}
+                        />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>{e.title}</Text>
+                        <Text style={[{ color: theme.muted, fontSize: 11.5, marginTop: 1 }, TABULAR]} numberOfLines={1}>
+                          {e.source} · {e.category} · {e.spent_at}{e.notes ? ` · ${e.notes}` : ""}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          { color: isInc ? theme.success : theme.text, fontWeight: "800", fontSize: 14 },
+                          TABULAR,
+                        ]}
+                      >
+                        {isInc ? `+${fmtMoney(e.amount, sym)}` : `-${fmtMoney(e.amount, sym)}`}
+                      </Text>
+                      <TouchableOpacity onPress={() => deleteEntry(e)} hitSlop={8} style={{ padding: 4 }}>
+                        <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            ))}
+            )}
+          </Card>
+        </>
+      ) : (
+        <>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <StatTile label="TODAY SPENT" value={fmtMoney(metrics.todaySpent, sym)} sub={todayStr.slice(5)} icon="today" color={theme.warn} />
+            <StatTile label="DAILY AVG" value={fmtMoney(metrics.dailyAvgSpend, sym)} sub="This month" icon="pulse" color={theme.accent} />
           </View>
-        </Card>
+
+          <Card>
+            <SectionTitle title="Cashflow by Source (Wallets & Streams)" right={<BadgePill label={`${metrics.bySource.length} sources`} tone="accent" />} />
+            {!metrics.bySource.length ? (
+              <EmptyState icon="wallet-outline" title="No source activity" hint="Add money or expenses with a source like UPI, Cash, Bank, or Scholarship." />
+            ) : (
+              <View style={{ gap: 11 }}>
+                {metrics.bySource.map((row) => {
+                  const totalFlow = Math.max(1, row.added + row.spent);
+                  return (
+                    <View
+                      key={row.source}
+                      style={{
+                        backgroundColor: theme.surface,
+                        borderRadius: 12,
+                        padding: 11,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                          <Ionicons name="wallet-outline" size={15} color={theme.accentText} />
+                          <Text style={{ color: theme.text, fontWeight: "800", fontSize: 14 }}>{row.source}</Text>
+                          <Text style={{ color: theme.muted, fontSize: 11 }}>({row.count})</Text>
+                        </View>
+                        <Text
+                          style={[
+                            { color: row.net >= 0 ? theme.success : theme.danger, fontWeight: "800", fontSize: 13.5 },
+                            TABULAR,
+                          ]}
+                        >
+                          {row.net >= 0 ? `+${fmtMoney(row.net, sym)}` : fmtMoney(row.net, sym)} net
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                        <Text style={[{ color: theme.success, fontSize: 12, fontWeight: "700" }, TABULAR]}>
+                          In +{fmtMoney(row.added, sym)}
+                        </Text>
+                        <Text style={[{ color: theme.danger, fontSize: 12, fontWeight: "700" }, TABULAR]}>
+                          Out -{fmtMoney(row.spent, sym)}
+                        </Text>
+                      </View>
+                      <ProgressBar ratio={row.added / totalFlow} color={theme.success} height={6} />
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle
+              title="6-Month Added vs Spent"
+              right={selMonth ? <BadgePill label={`${selMonth.label}: ${fmtMoney(selMonth.net, sym)}`} tone={selMonth.net >= 0 ? "success" : "danger"} /> : undefined}
+            />
+            <View style={{ flexDirection: "row", alignItems: "flex-end", height: 108, gap: 8, paddingTop: 10 }}>
+              {metrics.monthly.map((m, idx) => {
+                const incH = m.inc > 0 ? Math.max(6, Math.round((m.inc / maxMonthlyVal) * 86)) : 3;
+                const expH = m.exp > 0 ? Math.max(6, Math.round((m.exp / maxMonthlyVal) * 86)) : 3;
+                const active = selMonthIdx === idx;
+                return (
+                  <TouchableOpacity
+                    key={m.ym}
+                    onPress={() => setSelMonthIdx(idx)}
+                    style={{
+                      flex: 1, alignItems: "center", justifyContent: "flex-end",
+                      backgroundColor: active ? theme.accentSoft : "transparent",
+                      borderRadius: 8, paddingVertical: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 88 }}>
+                      <View style={{ width: 10, height: incH, borderRadius: 3, backgroundColor: theme.success }} />
+                      <View style={{ width: 10, height: expH, borderRadius: 3, backgroundColor: theme.danger }} />
+                    </View>
+                    <Text style={{ color: active ? theme.accentText : theme.muted, fontSize: 10.5, fontWeight: active ? "800" : "600", marginTop: 4 }}>
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {selMonth && (
+              <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }}>
+                <Text style={[{ color: theme.success, fontSize: 12, fontWeight: "700" }, TABULAR]}>+{fmtMoney(selMonth.inc, sym)} added</Text>
+                <Text style={[{ color: theme.danger, fontSize: 12, fontWeight: "700" }, TABULAR]}>-{fmtMoney(selMonth.exp, sym)} spent</Text>
+                <Text style={[{ color: theme.text, fontSize: 12, fontWeight: "700" }, TABULAR]}>Net {fmtMoney(selMonth.net, sym)}</Text>
+              </View>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle
+              title="14-Day Daily Cashflow"
+              right={selDay ? <Text style={[{ color: theme.muted, fontSize: 11.5 }, TABULAR]}>{selDay.date.slice(5)} · +{fmtMoney(selDay.inc, sym)} / -{fmtMoney(selDay.exp, sym)}</Text> : undefined}
+            />
+            <View style={{ flexDirection: "row", alignItems: "flex-end", height: 84, gap: 4 }}>
+              {metrics.daily14.map((d, idx) => {
+                const incH = d.inc > 0 ? Math.max(5, Math.round((d.inc / maxDailyVal) * 72)) : 2;
+                const expH = d.exp > 0 ? Math.max(5, Math.round((d.exp / maxDailyVal) * 72)) : 2;
+                const active = selDayIdx === idx;
+                return (
+                  <TouchableOpacity
+                    key={d.date}
+                    onPress={() => setSelDayIdx(idx)}
+                    style={{
+                      flex: 1, alignItems: "center", justifyContent: "flex-end", height: "100%",
+                      backgroundColor: active ? theme.accentSoft : "transparent", borderRadius: 4, paddingVertical: 2,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 1.5 }}>
+                      <View style={{ width: 4, height: incH, borderRadius: 2, backgroundColor: d.inc > 0 ? theme.success : theme.surfaceAlt }} />
+                      <View style={{ width: 4, height: expH, borderRadius: 2, backgroundColor: d.exp > 0 ? theme.danger : theme.surfaceAlt }} />
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 6 }}>
+              <Text style={[{ color: theme.muted, fontSize: 10.5 }, TABULAR]}>{metrics.daily14[0]?.date.slice(5)}</Text>
+              <Text style={{ color: theme.muted, fontSize: 10.5 }}>Tap any day bar to inspect</Text>
+              <Text style={[{ color: theme.accentText, fontSize: 10.5, fontWeight: "700" }, TABULAR]}>Today</Text>
+            </View>
+          </Card>
+
+          <Card>
+            <SectionTitle title="Expense Categories" />
+            {!metrics.expenseCats.length ? (
+              <EmptyState icon="pie-chart-outline" title="No expenses recorded" hint="Log expenses to inspect category shares." />
+            ) : (
+              <View style={{ gap: 10 }}>
+                {metrics.expenseCats.map((row) => {
+                  const pct = metrics.spent > 0 ? Math.round((row.total / metrics.spent) * 100) : 0;
+                  return (
+                    <View key={row.cat}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <Ionicons name={CAT_ICON[row.cat] || "pricetag-outline"} size={14} color={theme.accentText} />
+                          <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>{row.cat}</Text>
+                        </View>
+                        <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>
+                          {fmtMoney(row.total, sym)} ({pct}%)
+                        </Text>
+                      </View>
+                      <ProgressBar ratio={row.total / Math.max(1, metrics.spent)} color={theme.accent} height={6} />
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </Card>
+
+          {metrics.incomeCats.length > 0 && (
+            <Card>
+              <SectionTitle title="Money Added Streams" />
+              <View style={{ gap: 10 }}>
+                {metrics.incomeCats.map((row) => {
+                  const pct = metrics.added > 0 ? Math.round((row.total / metrics.added) * 100) : 0;
+                  return (
+                    <View key={row.cat}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
+                        <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>{row.cat}</Text>
+                        <Text style={[{ color: theme.success, fontSize: 12, fontWeight: "700" }, TABULAR]}>
+                          +{fmtMoney(row.total, sym)} ({pct}%)
+                        </Text>
+                      </View>
+                      <ProgressBar ratio={row.total / Math.max(1, metrics.added)} color={theme.success} height={6} />
+                    </View>
+                  );
+                })}
+              </View>
+            </Card>
+          )}
+
+          {metrics.topExpenses.length > 0 && (
+            <Card>
+              <SectionTitle title="Top Biggest Expenses" />
+              <View style={{ gap: 8 }}>
+                {metrics.topExpenses.map((e, idx) => (
+                  <View key={e.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 }}>
+                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600", flex: 1 }} numberOfLines={1}>
+                      {idx + 1}. {e.title} ({e.source})
+                    </Text>
+                    <Text style={[{ color: theme.danger, fontSize: 13, fontWeight: "800" }, TABULAR]}>
+                      {fmtMoney(e.amount, sym)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          )}
+        </>
       )}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        {["All", ...EXPENSE_CATS].map((c) => (
-          <Chip key={c} label={c} active={filterCat === c} onPress={() => setFilterCat(c)} />
-        ))}
-      </ScrollView>
+      <BottomSheetModal
+        visible={modalOpen}
+        scrollable
+        title={editingId ? "Edit Transaction" : entryType === "income" ? "Add Money" : "Add Expense"}
+        onClose={() => setModalOpen(false)}
+      >
+        <SegmentedControl
+          value={entryType}
+          onChange={switchModalType}
+          options={[
+            { id: "expense", label: "Expense (-)" },
+            { id: "income", label: "Add Money (+)" },
+          ]}
+        />
 
-      <Card>
-        <SectionTitle title="Expense History" right={<Text style={{ color: theme.muted, fontSize: 12 }}>{visible.length} total</Text>} />
-        {!visible.length ? (
-          <EmptyState icon="receipt-outline" title="No expenses logged" hint="Track books, exam fees, courses, and study gear synced to your account." />
-        ) : (
-          <View style={{ gap: 8 }}>
-            {visible.map((e) => (
-              <View
-                key={e.id}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  backgroundColor: theme.surface,
-                  borderRadius: 12,
-                  padding: 10,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                }}
-              >
-                <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name={CAT_ICON[e.category] || "pricetag-outline"} size={18} color={theme.accentText} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>{e.title}</Text>
-                  <Text style={[{ color: theme.muted, fontSize: 11.5, marginTop: 1 }, TABULAR]} numberOfLines={1}>
-                    {e.category} · {e.spent_at}{e.notes ? ` · ${e.notes}` : ""}
-                  </Text>
-                </View>
-                <Text style={[{ color: theme.text, fontWeight: "800", fontSize: 14 }, TABULAR]}>{fmtMoney(e.amount, sym)}</Text>
-                <TouchableOpacity onPress={() => deleteExpense(e)} hitSlop={8} style={{ padding: 4 }}>
-                  <Ionicons name="trash-outline" size={16} color={theme.danger} />
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
-      </Card>
+        <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>
+          {entryType === "income" ? "RECEIVED INTO / SOURCE" : "PAID FROM SOURCE"}
+        </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {modalSources.map((src) => (
+            <Chip key={src} label={src} icon="wallet-outline" active={source === src} onPress={() => setSource(src)} />
+          ))}
+        </ScrollView>
+        <TextInput
+          value={source}
+          onChangeText={setSource}
+          placeholder="Or enter source (e.g. HDFC Bank, GPay, Cash, Parents)"
+          placeholderTextColor={theme.muted}
+          style={inputStyle}
+        />
 
-      <BottomSheetModal visible={modalOpen} title="Log Study Expense" onClose={() => setModalOpen(false)}>
-        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>TITLE</Text>
+        <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>TITLE / DESCRIPTION</Text>
         <TextInput
           value={title}
           onChangeText={setTitle}
-          placeholder="e.g. Gate Test Series, Clean Code book"
+          placeholder={entryType === "income" ? "e.g. Monthly Allowance, Internship Stipend" : "e.g. GATE Test Series, Clean Code book"}
           placeholderTextColor={theme.muted}
           style={inputStyle}
         />
 
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1, gap: 6 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>AMOUNT ({sym})</Text>
+            <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>AMOUNT ({sym})</Text>
             <TextInput
               value={amount}
               onChangeText={setAmount}
               keyboardType="decimal-pad"
-              placeholder="499"
+              placeholder="500"
               placeholderTextColor={theme.muted}
-              style={inputStyle}
+              style={[inputStyle, TABULAR]}
             />
           </View>
           <View style={{ flex: 1, gap: 6 }}>
-            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>DATE (YYYY-MM-DD)</Text>
+            <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>DATE (YYYY-MM-DD)</Text>
             <TextInput
               value={spentAt}
               onChangeText={setSpentAt}
-              placeholder="2026-12-02"
+              placeholder={todayStr}
               placeholderTextColor={theme.muted}
-              style={inputStyle}
+              style={[inputStyle, TABULAR]}
             />
           </View>
         </View>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Chip label="Today" active={spentAt === isoDateOffset(0)} onPress={() => setSpentAt(isoDateOffset(0))} />
+          <Chip label="Yesterday" active={spentAt === isoDateOffset(1)} onPress={() => setSpentAt(isoDateOffset(1))} />
+        </View>
 
-        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>CATEGORY</Text>
+        <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>CATEGORY</Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {EXPENSE_CATS.map((c) => (
+          {modalCats.map((c) => (
             <Chip key={c} label={c} active={category === c} onPress={() => setCategory(c)} />
           ))}
         </View>
 
-        <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>NOTES (OPTIONAL)</Text>
+        <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700" }}>NOTES (OPTIONAL)</Text>
         <TextInput
           value={notes}
           onChangeText={setNotes}
-          placeholder="Merchant, course link, or split note"
+          placeholder="Optional note or reference"
           placeholderTextColor={theme.muted}
           style={inputStyle}
         />
 
-        <Btn label="Save Expense" variant="primary" busy={saving} onPress={addExpense} />
+        <Btn
+          label={editingId ? "Update Entry" : entryType === "income" ? "Save Added Money" : "Save Expense"}
+          variant="primary"
+          busy={saving}
+          onPress={saveEntry}
+        />
       </BottomSheetModal>
     </ScrollView>
   );

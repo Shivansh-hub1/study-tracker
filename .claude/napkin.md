@@ -11,6 +11,8 @@
    Do instead: always run `npx tsc --noEmit` alongside `npm run build` to verify types before finishing.
 2. **[2026-11-30] App layouts target Cloudflare Edge (`runtime = "edge"`)**
    Do instead: avoid Node-only modules in `app/` or `components/` and verify `npm run build` succeeds.
+3. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped `v < 7..9` on existing DBs**
+   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v`, and update both `SCHEMA` and `if (v < N)` when changing tables.
 
 ## Shell & Command Reliability
 1. **[2026-11-30] PowerShell `Get-ChildItem -Recurse -Exclude node_modules` still traverses `node_modules` and unquoted `(app)` paths fail**
@@ -29,6 +31,8 @@
    Do instead: lay `hidden="until-found"` tab panels out in a zero-gap flex column with `pointer-events: none` on `[hidden]`, and scope closed popover `opacity: 0` rules with `:not(:popover-open):not(.fnav-pop-open)`.
 5. **[2026-11-30] `public/sw.js` caches static/HTML assets aggressively across deploys**
    Do instead: bump `CACHE_NAME` on release changes and serve HTML navigations `networkFirst` with offline cache fallback.
+6. **[2026-12-02] `computeStats().byType` returns `Array<{ type: string; minutes: number }>`, not a flat dictionary**
+   Do instead: map `byType` by `.type` (e.g. `new Map(...)`) rather than indexing `byType[modeKey]`.
 
 ## User Directives
 1. **[2026-11-30] Follow Ponytail simplicity and preserve compatibility across all 22 themes**

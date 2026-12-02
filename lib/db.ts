@@ -188,9 +188,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS expenses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
+    type TEXT NOT NULL DEFAULT 'expense',
     title TEXT NOT NULL,
     amount REAL NOT NULL,
     category TEXT NOT NULL DEFAULT 'Other',
+    source TEXT NOT NULL DEFAULT 'UPI',
     spent_at TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
@@ -224,7 +226,7 @@ const MIGRATIONS = [
 ];
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 6) return;
+  if (v >= 10) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) {
       try { await db.run(sql); } catch {}
@@ -290,9 +292,11 @@ async function runMigrations(db: DB, v: number) {
       await db.run(`CREATE TABLE IF NOT EXISTS expenses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
+        type TEXT NOT NULL DEFAULT 'expense',
         title TEXT NOT NULL,
         amount REAL NOT NULL,
         category TEXT NOT NULL DEFAULT 'Other',
+        source TEXT NOT NULL DEFAULT 'UPI',
         spent_at TEXT NOT NULL,
         notes TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
@@ -300,7 +304,11 @@ async function runMigrations(db: DB, v: number) {
       await db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, spent_at)`);
     } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '9')");
+  if (v < 10) {
+    try { await db.run("ALTER TABLE expenses ADD COLUMN type TEXT NOT NULL DEFAULT 'expense'"); } catch {}
+    try { await db.run("ALTER TABLE expenses ADD COLUMN source TEXT NOT NULL DEFAULT 'UPI'"); } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '10')");
 }
 
 async function migrateIfNeeded(db: DB) {
