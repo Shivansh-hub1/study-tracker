@@ -5,10 +5,10 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api, tzOffsetMin } from "../api";
-import { fmtMinutes, TABULAR, timeAgo } from "../theme";
+import { fmtMinutes, getFlairIconName, TABULAR, timeAgo } from "../theme";
 import {
-  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
-  IconBtn, ProgressBar, ScreenHeader, SectionTitle, StatTile,
+  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
+  IconBtn, ProgressBar, ScreenHeader, SectionTitle, StatTile, UserAvatar,
 } from "../ui";
 
 const GOAL_KINDS = [
@@ -20,7 +20,7 @@ const GOAL_KINDS = [
 
 export function DashboardScreen() {
   const nav = useNavigation<any>();
-  const { theme, user, flair, queuedCount, syncOffline } = useApp();
+  const { theme, user, flair, uiPrefs, queuedCount, syncOffline } = useApp();
   const [dash, setDash] = useState<any>(null);
   const [smart, setSmart] = useState<any>(null);
   const [dailyTargetMin, setDailyTargetMin] = useState(120);
@@ -114,8 +114,28 @@ export function DashboardScreen() {
         contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
       >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <FocusLogo size={24} />
+            <Text style={{ color: theme.text, fontWeight: "800", fontSize: 14, letterSpacing: -0.2 }}>FocusFlow</Text>
+          </View>
+          {uiPrefs.showDailyQuote && (
+            <Text style={{ color: theme.muted, fontSize: 11.5, fontStyle: "italic" }} numberOfLines={1}>
+              Small daily reps compound.
+            </Text>
+          )}
+        </View>
+
         <ScreenHeader
-          title={`${flair.avatar ? `${flair.avatar} ` : ""}Hi, ${user?.name?.split(" ")[0] || "Learner"} ${flair.pet || ""}`.trim()}
+          left={<UserAvatar size={42} name={user?.name} pfp={user?.pfp} flairAvatar={flair.avatar} />}
+          title={`Hi, ${user?.name?.split(" ")[0] || "Learner"}`}
+          titleRight={
+            flair.pet ? (
+              <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name={getFlairIconName(flair.pet, "paw")} size={14} color={theme.accentText} />
+              </View>
+            ) : null
+          }
           subtitle={`${flair.title ? `${flair.title} · ` : ""}Level ${stats?.level ?? 1} · ${stats?.xpAvailable ?? 0} XP`}
           right={
             <>

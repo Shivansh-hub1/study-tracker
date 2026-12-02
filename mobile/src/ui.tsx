@@ -1,11 +1,11 @@
 import React, { useEffect, useRef } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Animated, Easing,
-  Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, ViewStyle, TextStyle,
+  Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, Image, ViewStyle, TextStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "./context";
-import { TABULAR } from "./theme";
+import { TABULAR, getFlairIconName } from "./theme";
 
 export function Card({
   children, style, elevated,
@@ -69,15 +69,19 @@ export function Card({
 }
 
 export function ScreenHeader({
-  title, subtitle, right,
-}: { title: string; subtitle?: string; right?: React.ReactNode }) {
+  title, subtitle, left, titleRight, right,
+}: { title: string; subtitle?: string; left?: React.ReactNode; titleRight?: React.ReactNode; right?: React.ReactNode }) {
   const { theme } = useApp();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 4 }}>
+      {left ? <View>{left}</View> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: theme.text, fontSize: 23, fontWeight: "800", letterSpacing: -0.4 }} numberOfLines={1}>
-          {title}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text style={{ color: theme.text, fontSize: 22, fontWeight: "800", letterSpacing: -0.4, flexShrink: 1 }} numberOfLines={1}>
+            {title}
+          </Text>
+          {titleRight}
+        </View>
         {subtitle ? (
           <Text style={{ color: theme.muted, fontSize: 12.5, marginTop: 2 }} numberOfLines={1}>
             {subtitle}
@@ -259,8 +263,8 @@ export function Btn({
 }
 
 export function Chip({
-  label, active, onPress, color,
-}: { label: string; active?: boolean; onPress: () => void; color?: string }) {
+  label, active, onPress, color, icon,
+}: { label: string; active?: boolean; onPress: () => void; color?: string; icon?: keyof typeof Ionicons.glyphMap }) {
   const { theme } = useApp();
   const activeColor = color || theme.accent;
   const activeFg = color ? "#ffffff" : theme.onAccent;
@@ -275,6 +279,7 @@ export function Chip({
         borderWidth: 1, borderColor: active ? activeColor : theme.border,
       }}
     >
+      {icon ? <Ionicons name={icon} size={14} color={active ? activeFg : theme.accentText} /> : null}
       {color && !active ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /> : null}
       <Text style={{ color: active ? activeFg : theme.text, fontSize: 12.5, fontWeight: active ? "700" : "600" }}>
         {label}
@@ -359,5 +364,122 @@ export function BottomSheetModal({
         </Pressable>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/** Brand vector emblem reused in AuthScreen, Header, and opening launch splash. */
+export function FocusLogo({ size = 40 }: { size?: number }) {
+  const { theme } = useApp();
+  const r = Math.round(size * 0.28);
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: r,
+        backgroundColor: theme.accent,
+        alignItems: "center",
+        justifyContent: "center",
+        shadowColor: theme.accent,
+        shadowOpacity: 0.35,
+        shadowRadius: Math.round(size * 0.22),
+        shadowOffset: { width: 0, height: 3 },
+        elevation: 4,
+      }}
+    >
+      <View
+        style={{
+          position: "absolute",
+          top: Math.max(2, Math.round(size * 0.08)),
+          left: Math.max(2, Math.round(size * 0.08)),
+          right: Math.max(2, Math.round(size * 0.08)),
+          bottom: Math.max(2, Math.round(size * 0.08)),
+          borderRadius: Math.max(6, r - 3),
+          borderWidth: 1.5,
+          borderColor: theme.onAccent + "38",
+        }}
+      />
+      <Ionicons name="timer-outline" size={Math.round(size * 0.56)} color={theme.onAccent} />
+      <View
+        style={{
+          position: "absolute",
+          top: Math.round(size * 0.14),
+          right: Math.round(size * 0.14),
+          width: Math.max(6, Math.round(size * 0.2)),
+          height: Math.max(6, Math.round(size * 0.2)),
+          borderRadius: 99,
+          backgroundColor: theme.onAccent,
+        }}
+      />
+    </View>
+  );
+}
+
+/** Shows user's uploaded profile photo if set, else their equipped vector avatar icon, else initials. */
+export function UserAvatar({
+  name, pfp, flairAvatar, size = 44,
+}: {
+  name?: string | null;
+  pfp?: string | null;
+  flairAvatar?: string | null;
+  size?: number;
+}) {
+  const { theme } = useApp();
+  const radius = Math.round(size * 0.32);
+
+  if (pfp && typeof pfp === "string" && pfp.startsWith("data:image/")) {
+    return (
+      <Image
+        source={{ uri: pfp }}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          borderWidth: 1.5,
+          borderColor: theme.accent + "66",
+          backgroundColor: theme.surface,
+        }}
+      />
+    );
+  }
+
+  if (flairAvatar) {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: theme.accentSoft,
+          borderWidth: 1,
+          borderColor: theme.accent + "55",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Ionicons
+          name={getFlairIconName(flairAvatar, "person")}
+          size={Math.round(size * 0.5)}
+          color={theme.accentText}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        backgroundColor: theme.accent,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text style={{ color: theme.onAccent, fontSize: Math.round(size * 0.42), fontWeight: "800" }}>
+        {(name || "U")[0].toUpperCase()}
+      </Text>
+    </View>
   );
 }

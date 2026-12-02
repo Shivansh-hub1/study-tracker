@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
-import { Btn, Card, SegmentedControl } from "../ui";
+import { Btn, Card, FocusLogo, SegmentedControl } from "../ui";
 
 export function AuthScreen() {
   const { theme, login, signup } = useApp();
@@ -49,12 +49,8 @@ export function AuthScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 20 }}>
           <View style={{ alignItems: "center", marginBottom: 24 }}>
-            <View style={{
-              width: 60, height: 60, borderRadius: 18, backgroundColor: theme.accent,
-              alignItems: "center", justifyContent: "center", marginBottom: 14,
-              shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 12, elevation: 4,
-            }}>
-              <Ionicons name="school" size={30} color="#fff" />
+            <View style={{ marginBottom: 14 }}>
+              <FocusLogo size={64} />
             </View>
             <Text style={{ color: theme.text, fontSize: 28, fontWeight: "800", letterSpacing: -0.6 }}>FocusFlow</Text>
             <Text style={{ color: theme.muted, fontSize: 13.5, marginTop: 4 }}>Focus timers · DSA & WebDev · Analytics</Text>

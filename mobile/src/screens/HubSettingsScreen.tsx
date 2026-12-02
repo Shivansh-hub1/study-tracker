@@ -3,12 +3,13 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, Switch, Alert } fr
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useApp } from "../context";
 import { api, tzOffsetMin } from "../api";
-import { APP_THEMES, TABULAR } from "../theme";
+import { APP_THEMES, getFlairIconName, TABULAR } from "../theme";
 import {
-  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
-  ScreenHeader, SectionTitle, SegmentedControl,
+  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
+  ScreenHeader, SectionTitle, SegmentedControl, UserAvatar,
 } from "../ui";
 
 const EMAIL_SLOTS = Array.from({ length: 48 }, (_, i) => {
@@ -40,8 +41,9 @@ export function HubScreen() {
     ...(user?.role === "admin"
       ? [{ screen: "Admin", title: "Admin Panel", sub: "Users, role edits, feature flags & emails", icon: "shield-checkmark", highlight: true }]
       : []),
-    { screen: "Settings", title: "Settings & Account", sub: "Daily focus goal, email time, Pomodoro, themes, password", icon: "settings-outline", highlight: false },
-    { screen: "Analytics", title: "Progress & Analytics", sub: "16-week heatmap, subject split, time transfer", icon: "stats-chart-outline", highlight: false },
+    { screen: "Settings", title: "Settings & Account", sub: "Profile photo, budget, Pomodoro, themes & security", icon: "settings-outline", highlight: false },
+    { screen: "Analytics", title: "Progress & Analytics", sub: "30d chart, 12w trend, peak hours & heatmap", icon: "stats-chart-outline", highlight: false },
+    { screen: "Expenses", title: "Expense Tracker", sub: "Study budget, categories & DB-synced expenses", icon: "wallet-outline", highlight: false },
     { screen: "Achievements", title: "Achievements & Badges", sub: "Milestones, streaks & XP targets", icon: "trophy-outline", highlight: false },
     { screen: "Shop", title: "XP Shop", sub: "Streak freezes, themes, pets & titles", icon: "cart-outline", highlight: false },
     { screen: "Room", title: "Study Buddy Room", sub: "Synced Pomodoro timer & reactions", icon: "people-outline", highlight: false },
@@ -50,29 +52,23 @@ export function HubScreen() {
     ...(features.planner ? [{ screen: "Planner", title: "Weekly Planner", sub: "Planned study blocks", icon: "list-outline", highlight: false }] : []),
   ];
 
-  const initials = (user?.name || "U")
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}>
-        <ScreenHeader title="More" subtitle="Tools, preferences & account" />
+        <ScreenHeader left={<FocusLogo size={32} />} title="More" subtitle="Tools, preferences & account" />
 
         <Card elevated style={{ flexDirection: "row", alignItems: "center", gap: 13 }}>
-          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: theme.accent, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: theme.onAccent, fontSize: flair.avatar ? 22 : 16, fontWeight: "800" }}>
-              {flair.avatar || initials}
-            </Text>
-          </View>
+          <UserAvatar size={48} name={user?.name} pfp={user?.pfp} flairAvatar={flair.avatar} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <Text style={{ color: theme.text, fontWeight: "800", fontSize: 16 }} numberOfLines={1}>{user?.name}</Text>
               {user?.role === "admin" ? <BadgePill label="Admin" tone="accent" icon="shield-checkmark" /> : null}
               {flair.title ? <BadgePill label={flair.title} tone="success" /> : null}
+              {flair.pet ? (
+                <View style={{ width: 22, height: 22, borderRadius: 7, backgroundColor: theme.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name={getFlairIconName(flair.pet, "paw")} size={13} color={theme.accentText} />
+                </View>
+              ) : null}
             </View>
             <Text style={{ color: theme.muted, fontSize: 12.5, marginTop: 2 }} numberOfLines={1}>{user?.email}</Text>
           </View>
@@ -133,6 +129,8 @@ export function SettingsScreen() {
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [budgetDraft, setBudgetDraft] = useState(String(uiPrefs.monthlyBudget || 5000));
+  const [pfpBusy, setPfpBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useFocusEffect(useCallback(() => {
@@ -191,6 +189,56 @@ export function SettingsScreen() {
       Alert.alert("Error", e?.message || "Could not update account");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const pickProfilePhoto = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert("Permission needed", "Allow photo library access to pick a profile picture.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.45,
+      base64: true,
+    });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    if (!asset.base64) {
+      Alert.alert("Error", "Could not read image data.");
+      return;
+    }
+    const mime = asset.mimeType && asset.mimeType.startsWith("image/") ? asset.mimeType : "image/jpeg";
+    const dataUrl = `data:${mime};base64,${asset.base64}`;
+    if (dataUrl.length > 380000) {
+      Alert.alert("Image too large", "Please select a smaller or simpler image.");
+      return;
+    }
+    setPfpBusy(true);
+    try {
+      await api("/api/account", { method: "PATCH", body: JSON.stringify({ pfp: dataUrl }) });
+      await refreshUser();
+      Alert.alert("Updated", "Profile picture saved.");
+    } catch (e: any) {
+      Alert.alert("Upload failed", e?.message || "Could not upload photo");
+    } finally {
+      setPfpBusy(false);
+    }
+  };
+
+  const removeProfilePhoto = async () => {
+    setPfpBusy(true);
+    try {
+      await api("/api/account", { method: "PATCH", body: JSON.stringify({ pfp: null }) });
+      await refreshUser();
+      Alert.alert("Removed", "Profile picture cleared.");
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not remove photo");
+    } finally {
+      setPfpBusy(false);
     }
   };
 
@@ -288,6 +336,7 @@ export function SettingsScreen() {
             {renderToggleRow("Smooth UI animations", "Animate cards, tabs, timer pulse, and nav transitions", uiPrefs.animations, (v) => setUiPrefs({ animations: v }))}
             {renderToggleRow("Compact density", "Tighter padding to fit more items on screen", uiPrefs.compact, (v) => setUiPrefs({ compact: v }))}
             {renderToggleRow("Haptic feedback", "Vibration feedback on nav taps and timer milestones", uiPrefs.haptics, (v) => setUiPrefs({ haptics: v }))}
+            {renderToggleRow("Daily focus quote banner", "Show motivational study quote on Dashboard", uiPrefs.showDailyQuote, (v) => setUiPrefs({ showDailyQuote: v }))}
           </Card>
 
           <Card>
@@ -333,10 +382,18 @@ export function SettingsScreen() {
               <SectionTitle title="Equipped Flair" />
               {ownedAvatars.length > 0 && (
                 <View style={{ marginBottom: 10 }}>
-                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Avatar</Text>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Avatar Icon</Text>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                     <Chip label="None" active={!flair.avatar} onPress={() => setFlair({ avatar: "" })} />
-                    {ownedAvatars.map((a) => <Chip key={a.key} label={`${a.icon} ${a.name}`} active={flair.avatar === a.icon} onPress={() => setFlair({ avatar: a.icon })} />)}
+                    {ownedAvatars.map((a) => (
+                      <Chip
+                        key={a.key}
+                        icon={getFlairIconName(a.key, "person")}
+                        label={a.name.replace("Avatar: ", "")}
+                        active={flair.avatar === a.key || flair.avatar === a.icon}
+                        onPress={() => setFlair({ avatar: a.key })}
+                      />
+                    ))}
                   </View>
                 </View>
               )}
@@ -347,17 +404,25 @@ export function SettingsScreen() {
                     <Chip label="None" active={!flair.title} onPress={() => setFlair({ title: "" })} />
                     {ownedTitles.map((t) => {
                       const lbl = t.name.replace("Title: ", "");
-                      return <Chip key={t.key} label={lbl} active={flair.title === lbl} onPress={() => setFlair({ title: lbl })} />;
+                      return <Chip key={t.key} icon={getFlairIconName(t.key, "ribbon")} label={lbl} active={flair.title === lbl} onPress={() => setFlair({ title: lbl })} />;
                     })}
                   </View>
                 </View>
               )}
               {ownedPets.length > 0 && (
                 <View>
-                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Buddy Pet</Text>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Buddy Pet Icon</Text>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                     <Chip label="None" active={!flair.pet} onPress={() => setFlair({ pet: "" })} />
-                    {ownedPets.map((p) => <Chip key={p.key} label={`${p.icon} ${p.name}`} active={flair.pet === p.icon} onPress={() => setFlair({ pet: p.icon })} />)}
+                    {ownedPets.map((p) => (
+                      <Chip
+                        key={p.key}
+                        icon={getFlairIconName(p.key, "paw")}
+                        label={p.name.replace("Pet: ", "")}
+                        active={flair.pet === p.key || flair.pet === p.icon}
+                        onPress={() => setFlair({ pet: p.key })}
+                      />
+                    ))}
                   </View>
                 </View>
               )}
@@ -439,6 +504,8 @@ export function SettingsScreen() {
             </View>
             {renderToggleRow("Auto-start next phase", "Begin the next focus or break automatically", autoNext, setAutoNext)}
             {renderToggleRow("Zen focus mode while running", "Hide subject & room cards when timer runs", uiPrefs.zenFocus, (v) => setUiPrefs({ zenFocus: v }))}
+            {renderToggleRow("Stopwatch lap haptics", "Tactile tap feedback each time you mark a lap split", uiPrefs.stopwatchLapsHaptic, (v) => setUiPrefs({ stopwatchLapsHaptic: v }))}
+            {renderToggleRow("Confirm before timer reset", "Ask before discarding a running or elapsed timer", uiPrefs.confirmReset, (v) => setUiPrefs({ confirmReset: v }))}
             <Btn
               label="Save Timer Defaults"
               variant="primary"
@@ -448,6 +515,50 @@ export function SettingsScreen() {
                 pomo_work: Number(work), pomo_short: Number(shortB), pomo_long: Number(longB), pomo_rounds: Number(rounds), auto_next: autoNext,
               }, "Pomodoro defaults saved")}
             />
+          </Card>
+
+          <Card>
+            <SectionTitle title="Expense Budget & Currency" right={<BadgePill label={`${uiPrefs.currency}${uiPrefs.monthlyBudget}`} tone="accent" />} />
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Currency Symbol</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+              {["₹", "$", "€", "£"].map((c) => (
+                <Chip key={c} label={c} active={uiPrefs.currency === c} onPress={() => setUiPrefs({ currency: c })} />
+              ))}
+            </View>
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Monthly Study Budget</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              {[2000, 5000, 10000, 20000].map((amt) => (
+                <Chip
+                  key={amt}
+                  label={`${uiPrefs.currency}${amt}`}
+                  active={uiPrefs.monthlyBudget === amt}
+                  onPress={() => {
+                    setBudgetDraft(String(amt));
+                    setUiPrefs({ monthlyBudget: amt });
+                  }}
+                />
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput
+                value={budgetDraft}
+                onChangeText={setBudgetDraft}
+                keyboardType="numeric"
+                placeholder="5000"
+                placeholderTextColor={theme.muted}
+                style={[inputStyle, TABULAR, { flex: 1 }]}
+              />
+              <Btn
+                label="Apply Budget"
+                variant="tonal"
+                onPress={() => {
+                  const val = Math.max(100, Math.round(Number(budgetDraft) || 5000));
+                  setBudgetDraft(String(val));
+                  setUiPrefs({ monthlyBudget: val });
+                  Alert.alert("Budget Updated", `Monthly budget set to ${uiPrefs.currency}${val}`);
+                }}
+              />
+            </View>
           </Card>
 
           <Card>
@@ -468,6 +579,39 @@ export function SettingsScreen() {
 
       {tab === "account" && (
         <>
+          <Card elevated>
+            <SectionTitle title="Profile Picture" />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <UserAvatar size={64} name={user?.name} pfp={user?.pfp} flairAvatar={flair.avatar} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>
+                  Upload a square photo synced with your FocusFlow web profile.
+                </Text>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <Btn
+                    label="Choose Photo"
+                    variant="primary"
+                    busy={pfpBusy}
+                    icon={<Ionicons name="image-outline" size={16} color={theme.onAccent} />}
+                    onPress={pickProfilePhoto}
+                    style={{ minHeight: 38, paddingVertical: 8, paddingHorizontal: 12 }}
+                    textStyle={{ fontSize: 12.5 }}
+                  />
+                  {user?.pfp ? (
+                    <Btn
+                      label="Remove"
+                      variant="tonal"
+                      busy={pfpBusy}
+                      onPress={removeProfilePhoto}
+                      style={{ minHeight: 38, paddingVertical: 8, paddingHorizontal: 12 }}
+                      textStyle={{ fontSize: 12.5 }}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          </Card>
+
           <Card>
             <SectionTitle title="Account & Security" />
             <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 4 }}>Display Name</Text>

@@ -26,6 +26,11 @@ export interface UiPrefsState {
   compact: boolean;
   haptics: boolean;
   zenFocus: boolean;
+  stopwatchLapsHaptic: boolean;
+  confirmReset: boolean;
+  showDailyQuote: boolean;
+  monthlyBudget: number;
+  currency: string;
 }
 
 const DEFAULT_UI_PREFS: UiPrefsState = {
@@ -34,6 +39,11 @@ const DEFAULT_UI_PREFS: UiPrefsState = {
   compact: false,
   haptics: true,
   zenFocus: false,
+  stopwatchLapsHaptic: true,
+  confirmReset: true,
+  showDailyQuote: true,
+  monthlyBudget: 5000,
+  currency: "₹",
 };
 
 interface AppContextValue {
@@ -148,6 +158,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               compact: Boolean(p.uiPrefs.compact),
               haptics: p.uiPrefs.haptics !== false,
               zenFocus: Boolean(p.uiPrefs.zenFocus),
+              stopwatchLapsHaptic: p.uiPrefs.stopwatchLapsHaptic !== false,
+              confirmReset: p.uiPrefs.confirmReset !== false,
+              showDailyQuote: p.uiPrefs.showDailyQuote !== false,
+              monthlyBudget: Number(p.uiPrefs.monthlyBudget) > 0 ? Number(p.uiPrefs.monthlyBudget) : 5000,
+              currency: typeof p.uiPrefs.currency === "string" && p.uiPrefs.currency ? p.uiPrefs.currency : "₹",
             });
           }
         }

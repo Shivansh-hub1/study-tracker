@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api, OfflineSessionPayload, queueSessionOffline } from "../api";
 import { fmtTimer, TABULAR } from "../theme";
-import { BadgePill, Btn, Card, Chip, ScreenHeader, SegmentedControl } from "../ui";
+import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
 
 type Mode = "pomodoro" | "timer" | "stopwatch";
 type Phase = "work" | "short" | "long";
@@ -32,6 +32,7 @@ export function TimerScreen() {
   const [running, setRunning] = useState(false);
   const [sec, setSec] = useState(25 * 60);
   const [saving, setSaving] = useState(false);
+  const [laps, setLaps] = useState<number[]>([]);
 
   const startedAtRef = useRef<number | null>(null);
   const anchorTimeRef = useRef<number>(0);
@@ -143,9 +144,30 @@ export function TimerScreen() {
   const resetTimer = (targetMode = mode, targetPhase = phase, customM = customMin) => {
     setRunning(false);
     startedAtRef.current = null;
+    setLaps([]);
     if (targetMode === "stopwatch") setSec(0);
     else if (targetMode === "timer") setSec(Math.max(1, parseInt(customM, 10) || 25) * 60);
     else setSec(phaseDuration(targetPhase));
+  };
+
+  const handleResetPress = () => {
+    if (uiPrefs.confirmReset && (running || (mode === "stopwatch" && sec >= 15))) {
+      Alert.alert("Reset timer?", "Discard current progress on this timer?", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Reset", style: "destructive", onPress: () => resetTimer() },
+      ]);
+      return;
+    }
+    resetTimer();
+  };
+
+  const recordLap = () => {
+    if (mode !== "stopwatch") return;
+    if (sec === 0 && !running) return;
+    if (uiPrefs.haptics && uiPrefs.stopwatchLapsHaptic) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    setLaps((prev) => [sec, ...prev]);
   };
 
   const switchMode = (m: Mode) => {
@@ -268,40 +290,161 @@ export function TimerScreen() {
             </View>
           )}
 
-          <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-            <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
-              {fmtTimer(sec)}
-            </Text>
-          </Animated.View>
+          {mode === "stopwatch" ? (
+            (() => {
+              const prevLap = laps[0] ?? 0;
+              const currentSplit = Math.max(0, sec - prevLap);
+              const lapDeltas = laps.map((total, idx) => {
+                const earlier = idx + 1 < laps.length ? laps[idx + 1] : 0;
+                return Math.max(0, total - earlier);
+              });
+              const minDelta = lapDeltas.length >= 2 ? Math.min(...lapDeltas) : -1;
+              return (
+                <>
+                  <Animated.View
+                    style={{
+                      transform: [{ scale: pulseAnim }],
+                      width: 222,
+                      height: 222,
+                      borderRadius: 111,
+                      borderWidth: 4,
+                      borderColor: running ? theme.accent : theme.border,
+                      backgroundColor: theme.surface,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      shadowColor: running ? theme.accent : "#000",
+                      shadowOpacity: running ? 0.28 : 0,
+                      shadowRadius: 14,
+                      elevation: running ? 4 : 0,
+                    }}
+                  >
+                    <View
+                      style={{
+                        position: "absolute",
+                        top: 8, left: 8, right: 8, bottom: 8,
+                        borderRadius: 103,
+                        borderWidth: 1,
+                        borderStyle: "dashed",
+                        borderColor: running ? theme.accent + "66" : theme.border,
+                      }}
+                    />
+                    <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700", letterSpacing: 1 }}>
+                      {laps.length > 0 ? `LAP ${laps.length + 1}` : "STOPWATCH"}
+                    </Text>
+                    <Text style={[{ color: theme.text, fontSize: 46, fontWeight: "800", letterSpacing: -1, marginTop: 2 }, TABULAR]}>
+                      {fmtTimer(sec)}
+                    </Text>
+                    {laps.length > 0 ? (
+                      <Text style={[{ color: theme.accentText, fontSize: 12.5, fontWeight: "700", marginTop: 4 }, TABULAR]}>
+                        Split +{fmtTimer(currentSplit)}
+                      </Text>
+                    ) : (
+                      <Text style={{ color: theme.muted, fontSize: 11, marginTop: 4 }}>
+                        {running ? "Tap Lap to mark split" : "Press Start to begin"}
+                      </Text>
+                    )}
+                  </Animated.View>
 
-          {mode === "pomodoro" && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
-              {Array.from({ length: pomoCfg.rounds }).map((_, idx) => (
-                <View
-                  key={idx}
-                  style={{
-                    width: 9, height: 9, borderRadius: 5,
-                    backgroundColor: idx < round ? theme.accent : theme.surfaceAlt,
-                    borderWidth: 1, borderColor: idx < round ? theme.accent : theme.border,
-                  }}
+                  <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%", alignItems: "center" }}>
+                    <Btn
+                      variant="primary"
+                      label={running ? "Pause" : "Start"}
+                      icon={<Ionicons name={running ? "pause" : "play"} size={17} color={theme.onAccent} />}
+                      onPress={toggleRun}
+                      style={{ flex: 2 }}
+                    />
+                    <Btn
+                      variant="tonal"
+                      label="Lap"
+                      disabled={!running && sec === 0}
+                      icon={<Ionicons name="flag-outline" size={16} color={theme.accentText} />}
+                      onPress={recordLap}
+                      style={{ flex: 1.2 }}
+                    />
+                    <IconBtn
+                      icon="refresh"
+                      label="Reset stopwatch"
+                      onPress={handleResetPress}
+                    />
+                  </View>
+
+                  {laps.length > 0 && (
+                    <View style={{ width: "100%", marginTop: 16, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 12, gap: 6 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 2 }}>
+                        <Text style={{ color: theme.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.6 }}>LAP SPLITS ({laps.length})</Text>
+                        <Text style={{ color: theme.muted, fontSize: 11, fontWeight: "700" }}>SPLIT / TOTAL</Text>
+                      </View>
+                      {laps.slice(0, 8).map((total, idx) => {
+                        const lapNum = laps.length - idx;
+                        const delta = lapDeltas[idx];
+                        const isBest = minDelta >= 0 && delta === minDelta;
+                        return (
+                          <View
+                            key={`${lapNum}-${total}`}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              backgroundColor: isBest ? theme.accentSoft : theme.surface,
+                              borderRadius: 10,
+                              paddingHorizontal: 10,
+                              paddingVertical: 7,
+                            }}
+                          >
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Text style={[{ color: theme.text, fontSize: 12.5, fontWeight: "700" }, TABULAR]}>#{lapNum}</Text>
+                              {isBest && <BadgePill label="Fastest" tone="success" />}
+                            </View>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                              <Text style={[{ color: theme.accentText, fontSize: 12.5, fontWeight: "700" }, TABULAR]}>+{fmtTimer(delta)}</Text>
+                              <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>{fmtTimer(total)}</Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </>
+              );
+            })()
+          ) : (
+            <>
+              <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+                <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
+                  {fmtTimer(sec)}
+                </Text>
+              </Animated.View>
+
+              {mode === "pomodoro" && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
+                  {Array.from({ length: pomoCfg.rounds }).map((_, idx) => (
+                    <View
+                      key={idx}
+                      style={{
+                        width: 9, height: 9, borderRadius: 5,
+                        backgroundColor: idx < round ? theme.accent : theme.surfaceAlt,
+                        borderWidth: 1, borderColor: idx < round ? theme.accent : theme.border,
+                      }}
+                    />
+                  ))}
+                  <Text style={{ color: theme.muted, fontSize: 12.5, marginLeft: 4 }}>
+                    Round {round} of {pomoCfg.rounds}
+                  </Text>
+                </View>
+              )}
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%" }}>
+                <Btn
+                  variant="primary"
+                  label={running ? "Pause" : "Start"}
+                  icon={<Ionicons name={running ? "pause" : "play"} size={17} color={theme.onAccent} />}
+                  onPress={toggleRun}
+                  style={{ flex: 2 }}
                 />
-              ))}
-              <Text style={{ color: theme.muted, fontSize: 12.5, marginLeft: 4 }}>
-                Round {round} of {pomoCfg.rounds}
-              </Text>
-            </View>
+                <Btn label="Reset" icon={<Ionicons name="refresh" size={16} color={theme.text} />} onPress={handleResetPress} style={{ flex: 1 }} />
+              </View>
+            </>
           )}
-
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%" }}>
-            <Btn
-              variant="primary"
-              label={running ? "Pause" : "Start"}
-              icon={<Ionicons name={running ? "pause" : "play"} size={17} color={theme.onAccent} />}
-              onPress={toggleRun}
-              style={{ flex: 2 }}
-            />
-            <Btn label="Reset" icon={<Ionicons name="refresh" size={16} color={theme.text} />} onPress={() => resetTimer()} style={{ flex: 1 }} />
-          </View>
           <Btn
             label="Finish & Save Session"
             variant="tonal"

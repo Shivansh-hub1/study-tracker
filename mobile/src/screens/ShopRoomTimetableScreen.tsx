@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Alert } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
-import { fmtTimer, TABULAR } from "../theme";
+import { fmtTimer, getFlairIconName, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, EmptyState, SectionTitle } from "../ui";
 
 const SHOP_CATS = ["All", "Utility", "Unlocks", "Themes", "Profile", "Pets", "Cosmetics"];
@@ -29,8 +30,8 @@ export function ShopScreen() {
   const buyOrEquip = async (item: any) => {
     if (item.owned) {
       if (item.key.startsWith("theme_")) setThemeId(item.key.replace("theme_", ""));
-      else if (item.key.startsWith("avatar_")) setFlair({ avatar: item.icon });
-      else if (item.key.startsWith("pet_")) setFlair({ pet: item.icon });
+      else if (item.key.startsWith("avatar_")) setFlair({ avatar: item.key });
+      else if (item.key.startsWith("pet_")) setFlair({ pet: item.key });
       else if (item.key.startsWith("title_")) setFlair({ title: item.name.replace("Title: ", "") });
       Alert.alert("Equipped", item.name);
       return;
@@ -70,8 +71,8 @@ export function ShopScreen() {
         return (
           <Card key={item.key}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: theme.surface, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ fontSize: 22 }}>{item.icon}</Text>
+              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: theme.accentSoft, borderWidth: 1, borderColor: theme.accent + "33", alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name={getFlairIconName(item.key, "sparkles")} size={20} color={theme.accentText} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>{item.name}</Text>

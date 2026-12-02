@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator, Animated } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { View, Text, TouchableOpacity, ActivityIndicator, Animated, Easing, StyleSheet } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { NavigationContainer, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { createBottomTabNavigator, BottomTabBarProps } from "@react-navigation/bottom-tabs";
@@ -17,7 +17,9 @@ import { TasksSubjectsScreen } from "./src/screens/TasksSubjectsScreen";
 import { AnalyticsScreen, AchievementsScreen } from "./src/screens/AnalyticsAchievementsScreen";
 import { ShopScreen, RoomScreen, TimetablesScreen } from "./src/screens/ShopRoomTimetableScreen";
 import { HubScreen, SettingsScreen, HabitsScreen, PlannerScreen } from "./src/screens/HubSettingsScreen";
+import { ExpensesScreen } from "./src/screens/ExpensesScreen";
 import { AdminScreen } from "./src/screens/AdminScreen";
+import { FocusLogo } from "./src/ui";
 
 const Tab = createBottomTabNavigator();
 const HubStack = createNativeStackNavigator();
@@ -214,6 +216,7 @@ function MoreNavigator() {
       <HubStack.Screen name="Admin" component={AdminScreen} options={{ title: "Admin Panel" }} />
       <HubStack.Screen name="Settings" component={SettingsScreen} />
       <HubStack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Progress & Analytics" }} />
+      <HubStack.Screen name="Expenses" component={ExpensesScreen} options={{ title: "Expense Tracker" }} />
       <HubStack.Screen name="Achievements" component={AchievementsScreen} />
       <HubStack.Screen name="Shop" component={ShopScreen} options={{ title: "XP Shop" }} />
       <HubStack.Screen name="Room" component={RoomScreen} options={{ title: "Study Buddy Room" }} />
@@ -281,12 +284,68 @@ export default function App() {
   );
 }
 
+function OpeningSplash() {
+  const { booting, theme } = useApp();
+  const [done, setDone] = useState(false);
+  const fade = useRef(new Animated.Value(1)).current;
+  const scale = useRef(new Animated.Value(0.88)).current;
+
+  useEffect(() => {
+    Animated.spring(scale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 14,
+      bounciness: 8,
+    }).start();
+  }, [scale]);
+
+  useEffect(() => {
+    if (booting) return;
+    const t = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 0, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(scale, { toValue: 1.07, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      ]).start(() => setDone(true));
+    }, 550);
+    return () => clearTimeout(t);
+  }, [booting, fade, scale]);
+
+  if (done) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          backgroundColor: theme.bg,
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: fade,
+          zIndex: 99,
+        },
+      ]}
+    >
+      <Animated.View style={{ alignItems: "center", gap: 14, transform: [{ scale }] }}>
+        <FocusLogo size={88} />
+        <Text style={{ color: theme.text, fontSize: 30, fontWeight: "800", letterSpacing: -0.7 }}>
+          FocusFlow
+        </Text>
+        <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "600", letterSpacing: 1.1 }}>
+          TRACK · FOCUS · ACHIEVE
+        </Text>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 function AppWithBar() {
   const { theme } = useApp();
   return (
-    <>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <StatusBar style={theme.dark ? "light" : "dark"} />
       <RootShell />
-    </>
+      <OpeningSplash />
+    </View>
   );
 }

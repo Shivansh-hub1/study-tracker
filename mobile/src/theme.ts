@@ -147,3 +147,91 @@ export function timeAgo(iso: string): string {
   const d = Math.floor(h / 24);
   return `${d}d ago`;
 }
+
+export const FLAIR_ICON_MAP: Record<string, string> = {
+  // Avatars
+  avatar_cat: "paw",
+  "🐱": "paw",
+  avatar_fox: "flame",
+  "🦊": "flame",
+  avatar_tiger: "flash",
+  "🐯": "flash",
+  avatar_dragon: "bonfire",
+  "🐲": "bonfire",
+  avatar_rocket: "rocket",
+  "🚀": "rocket",
+  avatar_ninja: "eye",
+  "🥷": "eye",
+  avatar_diamond: "diamond",
+  "💎": "diamond",
+  avatar_crystal: "planet",
+  "🔮": "planet",
+  // Pets
+  pet_chick: "egg",
+  "🐣": "egg",
+  pet_penguin: "snow",
+  "🐧": "snow",
+  pet_frog: "leaf",
+  "🐸": "leaf",
+  pet_owl: "moon",
+  "🦉": "moon",
+  pet_turtle: "shield",
+  "🐢": "shield",
+  pet_octopus: "git-network",
+  "🐙": "git-network",
+  pet_alien: "game-controller",
+  "👾": "game-controller",
+  pet_ghost: "cloud",
+  "👻": "cloud",
+  pet_unicorn: "sparkles",
+  "🦄": "sparkles",
+  pet_phoenix: "flame",
+  "🐦‍🔥": "flame",
+  pet_wizard: "color-wand",
+  "🧙": "color-wand",
+  // Titles & Cosmetics & Utilities
+  title_nightowl: "moon",
+  "🌙": "moon",
+  title_deepworker: "hourglass",
+  "🧘": "hourglass",
+  title_codemonkey: "code-slash",
+  "💻": "code-slash",
+  title_ironwill: "barbell",
+  "⚔️": "barbell",
+  title_grandmaster: "ribbon",
+  "♟️": "ribbon",
+  title_zenmaster: "compass",
+  "☯️": "compass",
+  title_legend: "trophy",
+  "🏆": "trophy",
+  freeze1: "snow",
+  "❄️": "snow",
+  deep_freeze: "cube",
+  "🧊": "cube",
+  cryo: "thermometer",
+  "🌡️": "thermometer",
+  unlock_year: "calendar",
+  "🗓️": "calendar",
+  unlock_export: "archive",
+  "📦": "archive",
+  confetti: "sparkles",
+  "🎉": "sparkles",
+  flame: "flame",
+  "🔥": "flame",
+  anim_title: "color-palette",
+  "✨": "color-palette",
+  rainbow_streak: "sunny",
+  "🌈": "sunny",
+  pfp_ring: "aperture",
+  "💫": "aperture",
+};
+
+export function getFlairIconName(keyOrEmoji?: string | null, fallback = "sparkles"): any {
+  if (!keyOrEmoji) return fallback;
+  if (FLAIR_ICON_MAP[keyOrEmoji]) return FLAIR_ICON_MAP[keyOrEmoji];
+  if (keyOrEmoji.startsWith("theme_")) return "color-palette";
+  if (keyOrEmoji.startsWith("title_")) return "ribbon";
+  if (keyOrEmoji.startsWith("pet_")) return "paw";
+  if (keyOrEmoji.startsWith("avatar_")) return "person";
+  return fallback;
+}

@@ -185,6 +185,17 @@ const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)`,
+  `CREATE TABLE IF NOT EXISTS expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    amount REAL NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Other',
+    spent_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, spent_at)`,
 ];
 
 type Stmt = { sql: string; args: any[] };
@@ -274,7 +285,22 @@ async function runMigrations(db: DB, v: number) {
     try { await db.run("ALTER TABLE settings ADD COLUMN daily_email_time TEXT NOT NULL DEFAULT '19:00'"); } catch {}
     try { await db.run("ALTER TABLE settings ADD COLUMN last_daily_email_day TEXT NOT NULL DEFAULT ''"); } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '8')");
+  if (v < 9) {
+    try {
+      await db.run(`CREATE TABLE IF NOT EXISTS expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL,
+        category TEXT NOT NULL DEFAULT 'Other',
+        spent_at TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )`);
+      await db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, spent_at)`);
+    } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '9')");
 }
 
 async function migrateIfNeeded(db: DB) {
