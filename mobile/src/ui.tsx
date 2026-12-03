@@ -26,14 +26,15 @@ export function Card({
     }).start();
   }, [anim, uiPrefs.animations]);
 
+  const isAmoled = theme.bg === "#000000";
   return (
     <Animated.View
       style={[
         {
           backgroundColor: theme.card,
-          borderColor: theme.border,
+          borderColor: elevated && isAmoled ? `${theme.accent}4a` : theme.border,
           borderWidth: 1,
-          borderRadius: uiPrefs.compact ? 14 : 18,
+          borderRadius: uiPrefs.compact ? 14 : 20,
           padding: uiPrefs.compact ? 12 : 16,
           opacity: anim,
           transform: [
@@ -46,9 +47,9 @@ export function Card({
           ],
           ...(elevated
             ? {
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 6 },
-                shadowOpacity: theme.dark ? 0.28 : 0.08,
+                shadowColor: isAmoled ? theme.accent : "#000",
+                shadowOffset: { width: 0, height: isAmoled ? 4 : 6 },
+                shadowOpacity: isAmoled ? 0.16 : theme.dark ? 0.28 : 0.08,
                 shadowRadius: 14,
                 elevation: 4,
               }
@@ -141,11 +142,12 @@ export function StatTile({
 }: { label: string; value: string; sub?: string; color?: string; icon?: keyof typeof Ionicons.glyphMap }) {
   const { theme } = useApp();
   const c = color || theme.accent;
+  const isAmoled = theme.bg === "#000000";
   return (
     <View style={{
-      flex: 1, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
-      borderRadius: 16, padding: 12,
-      shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: theme.dark ? 0.14 : 0.03, shadowRadius: 5, elevation: 1,
+      flex: 1, backgroundColor: theme.card, borderColor: isAmoled ? `${c}33` : theme.border, borderWidth: 1,
+      borderRadius: 18, padding: 13,
+      shadowColor: isAmoled ? c : "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isAmoled ? 0.1 : theme.dark ? 0.14 : 0.03, shadowRadius: 6, elevation: 1,
     }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
         <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700", letterSpacing: 0.6 }} numberOfLines={1}>

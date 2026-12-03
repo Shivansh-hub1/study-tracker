@@ -15,8 +15,8 @@ import { usePrefs, useToast } from "./Providers";
 import { useOfflineStatus, flushOutbox, loadOutbox } from "@/lib/offline";
 import { useFetch, api } from "@/lib/client";
 import {
-  LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, RotateCcw, WifiOff,
-  ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, History,
+  LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, Wallet, WifiOff,
+  ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, Bell, RotateCcw,
   Trophy, Users, ChevronDown, Search, Sparkles, Volume2 as VolumeIcon, Compass,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -29,7 +29,7 @@ const NAV = [
   { href: "/subjects", label: "Subjects", icon: BookOpen, primary: true },
   { href: "/dsa", label: "DSA Journey", icon: Route, primary: true },
   { href: "/webdev", label: "Web Dev", icon: Code2, primary: true },
-  { href: "/revision", label: "Revision", icon: History, primary: true },
+  { href: "/expenses", label: "Expenses", icon: Wallet, primary: true },
   { href: "/achievements", label: "Achievements", icon: Trophy, primary: false },
   { href: "/shop", label: "XP Shop", icon: ShoppingBag, primary: false },
   { href: "/progress", label: "Progress", icon: TrendingUp, primary: false },
@@ -114,7 +114,10 @@ export default function AppShell({ user, children }: { user: Me; children: React
   const [cmdQuery, setCmdQuery] = useState("");
   const [cmdIdx, setCmdIdx] = useState(0);
   const [navHidden, setNavHidden] = useState(false);
-  const [dueCount, setDueCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const { data: notifData, reload: reloadNotifs } = useFetch(user.role === "guest" ? null : "/api/notifications");
+  const notifs: any[] = notifData?.notifications || [];
+  const unreadNotifs: number = notifData?.unreadCount || 0;
   const [soundOn, setSoundOn] = useState(true);
   const [flair, setFlair] = useState<{ avatar: string; title: string }>({ avatar: "", title: "" });
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -255,19 +258,13 @@ export default function AppShell({ user, children }: { user: Me; children: React
     window.addEventListener("ff:flair", syncFlair);
     return () => window.removeEventListener("ff:flair", syncFlair);
   }, [pathname]);
-  useEffect(() => {
-    let on = true;
-    (async () => {
-      try {
-        const [a, b] = await Promise.all([
-          api("/api/dsa"),
-          api("/api/webdev"),
-        ]);
-        if (on) setDueCount((a.revision_due?.length || 0) + (b.revision_due?.length || 0));
-      } catch {}
-    })();
-    return () => { on = false; };
-  }, [pathname]);
+
+  const markAllRead = async () => {
+    try {
+      await api("/api/notifications", { method: "POST", body: JSON.stringify({ all: true }) });
+      reloadNotifs();
+    } catch {}
+  };
 
   const supportsPopover = () => typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
   const toggleFallback = (which: "list" | "more") => {
@@ -369,9 +366,6 @@ export default function AppShell({ user, children }: { user: Me; children: React
       >
         <Icon size={iconSize} aria-hidden="true" />
         <span>{n.label}</span>
-        {n.href === "/revision" && dueCount > 0 && (
-          <span className="badge" style={{ marginLeft: "auto", fontSize: 11, padding: "1px 7px" }}>{dueCount}</span>
-        )}
       </Link>
     );
   };
@@ -563,6 +557,20 @@ export default function AppShell({ user, children }: { user: Me; children: React
             </div>
           </div>
           <DailyGoalRing />
+          {user.role !== "guest" && (
+            <button
+              className="iconbtn"
+              onClick={() => { playSound("click"); setNotifOpen((v) => !v); }}
+              title="Notifications"
+              aria-label="Notifications"
+              style={{ width: 34, height: 34, flexShrink: 0, position: "relative" }}
+            >
+              <Bell size={16} />
+              {unreadNotifs > 0 && (
+                <span style={{ position: "absolute", top: 5, right: 5, width: 7, height: 7, borderRadius: "50%", background: "var(--accent)" }} />
+              )}
+            </button>
+          )}
           <button className="iconbtn" onClick={toggleSound} title={soundOn ? "Sound on" : "Sound off"} style={{ width: 34, height: 34, flexShrink: 0 }}>
             {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
           </button>
@@ -573,6 +581,36 @@ export default function AppShell({ user, children }: { user: Me; children: React
         <AchievementPopup />
         <Pet />
       </div>
+
+      {notifOpen && (
+        <div className="modal-overlay" onClick={() => setNotifOpen(false)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Notifications" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+              <h2 style={{ fontSize: 16, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                <Bell size={16} style={{ color: "var(--accent)" }} /> Notifications
+              </h2>
+              {unreadNotifs > 0 && (
+                <button className="btn btn-sm" onClick={markAllRead}>Mark all read</button>
+              )}
+            </div>
+            {notifs.length === 0 ? (
+              <p style={{ color: "var(--muted)", fontSize: 13.5, margin: "8px 0" }}>No notifications yet.</p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 360, overflowY: "auto" }}>
+                {notifs.map((n) => (
+                  <div key={n.id} style={{ padding: "10px 12px", borderRadius: 10, background: n.is_read ? "var(--surface)" : "var(--accent-soft)", border: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <b style={{ fontSize: 13.5 }}>{n.title}</b>
+                      <span className="badge" style={{ fontSize: 10 }}>{n.category}</span>
+                    </div>
+                    <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "4px 0 0", lineHeight: 1.45 }}>{n.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {cmdOpen && (
         <div className="modal-overlay cmdk-overlay" onClick={() => setCmdOpen(false)}>

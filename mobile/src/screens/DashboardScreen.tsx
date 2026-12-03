@@ -20,13 +20,17 @@ const GOAL_KINDS = [
 
 export function DashboardScreen() {
   const nav = useNavigation<any>();
-  const { theme, user, flair, uiPrefs, queuedCount, syncOffline } = useApp();
+  const {
+    theme, user, flair, uiPrefs, queuedCount, syncOffline,
+    notifications, unreadCount, refreshNotifications, markNotificationsRead,
+  } = useApp();
   const [dash, setDash] = useState<any>(null);
   const [smart, setSmart] = useState<any>(null);
   const [dailyTargetMin, setDailyTargetMin] = useState(120);
   const [loading, setLoading] = useState(true);
   const [freezeBusy, setFreezeBusy] = useState(false);
 
+  const [notifModal, setNotifModal] = useState(false);
   const [goalModal, setGoalModal] = useState(false);
   const [gTitle, setGTitle] = useState("");
   const [gKind, setGKind] = useState<string>("daily_minutes");
@@ -41,6 +45,7 @@ export function DashboardScreen() {
         api(`/api/dashboard?offset=${off}`),
         api(`/api/smart-plan?offset=${off}`).catch(() => null),
         api("/api/settings").catch(() => null),
+        refreshNotifications(),
       ]);
       setDash(d);
       if (sp) setSmart(sp);
@@ -147,6 +152,12 @@ export function DashboardScreen() {
                   onPress={() => nav.navigate("More", { screen: "Admin" })}
                 />
               ) : null}
+              <IconBtn
+                icon="notifications-outline"
+                badge={unreadCount > 0}
+                label="Notifications"
+                onPress={() => { refreshNotifications(); setNotifModal(true); }}
+              />
               <IconBtn
                 icon="settings-outline"
                 label="Open Settings"
@@ -381,6 +392,35 @@ export function DashboardScreen() {
           <Btn label="Cancel" onPress={() => setGoalModal(false)} style={{ flex: 1 }} />
           <Btn label="Save Goal" variant="primary" busy={gBusy} onPress={addGoal} style={{ flex: 1 }} />
         </View>
+      </BottomSheetModal>
+
+      <BottomSheetModal visible={notifModal} onClose={() => setNotifModal(false)} title="Notifications" scrollable>
+        {unreadCount > 0 && (
+          <Btn label={`Mark all ${unreadCount} read`} variant="tonal" onPress={markNotificationsRead} />
+        )}
+        {!notifications.length ? (
+          <EmptyState icon="notifications-off-outline" title="No notifications yet" hint="Custom alerts pushed from the Admin web console appear here." />
+        ) : (
+          <View style={{ gap: 9 }}>
+            {notifications.map((n) => (
+              <Card
+                key={n.id}
+                style={{
+                  padding: 12,
+                  backgroundColor: n.is_read ? theme.surface : theme.accentSoft,
+                  borderColor: n.is_read ? theme.border : theme.accent,
+                }}
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <Text style={{ color: theme.text, fontWeight: "800", fontSize: 14, flex: 1 }}>{n.title}</Text>
+                  <BadgePill label={n.category || "alert"} tone={n.is_read ? "muted" : "accent"} />
+                </View>
+                <Text style={{ color: theme.text, fontSize: 13, marginTop: 4, lineHeight: 18 }}>{n.body}</Text>
+                <Text style={{ color: theme.muted, fontSize: 11, marginTop: 6 }}>{timeAgo(n.created_at)}</Text>
+              </Card>
+            ))}
+          </View>
+        )}
       </BottomSheetModal>
     </SafeAreaView>
   );

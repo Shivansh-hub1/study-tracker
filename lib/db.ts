@@ -84,7 +84,9 @@ const SCHEMA = [
     sprint_mode TEXT NOT NULL DEFAULT 'standard',
     daily_target_min INTEGER NOT NULL DEFAULT 120,
     daily_email_time TEXT NOT NULL DEFAULT '19:00',
-    last_daily_email_day TEXT NOT NULL DEFAULT ''
+    last_daily_email_day TEXT NOT NULL DEFAULT '',
+    monthly_budget REAL NOT NULL DEFAULT 5000,
+    currency TEXT NOT NULL DEFAULT '₹'
   )`,
   `CREATE TABLE IF NOT EXISTS sprint_tasks (
     user_id INTEGER NOT NULL,
@@ -193,11 +195,42 @@ const SCHEMA = [
     amount REAL NOT NULL,
     category TEXT NOT NULL DEFAULT 'Other',
     source TEXT NOT NULL DEFAULT 'UPI',
+    to_source TEXT NOT NULL DEFAULT '',
     spent_at TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, spent_at)`,
+  `CREATE TABLE IF NOT EXISTS recurring_expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    amount REAL NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Other',
+    source TEXT NOT NULL DEFAULT 'UPI',
+    cadence TEXT NOT NULL DEFAULT 'monthly',
+    due_day INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    last_logged_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_recurring_expenses_user ON recurring_expenses(user_id)`,
+  `CREATE TABLE IF NOT EXISTS app_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'announcement',
+    target_user_id INTEGER,
+    created_by INTEGER,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_app_notifications_created ON app_notifications(created_at)`,
+  `CREATE TABLE IF NOT EXISTS notification_reads (
+    user_id INTEGER NOT NULL,
+    notification_id INTEGER NOT NULL,
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, notification_id)
+  )`,
 ];
 
 type Stmt = { sql: string; args: any[] };
@@ -226,7 +259,7 @@ const MIGRATIONS = [
 ];
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 11) return;
+  if (v >= 12) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) {
       try { await db.run(sql); } catch {}
@@ -308,7 +341,44 @@ async function runMigrations(db: DB, v: number) {
     try { await db.run("ALTER TABLE expenses ADD COLUMN type TEXT NOT NULL DEFAULT 'expense'"); } catch {}
     try { await db.run("ALTER TABLE expenses ADD COLUMN source TEXT NOT NULL DEFAULT 'UPI'"); } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '11')");
+  if (v < 12) {
+    try { await db.run("ALTER TABLE expenses ADD COLUMN to_source TEXT NOT NULL DEFAULT ''"); } catch {}
+    try { await db.run("ALTER TABLE settings ADD COLUMN monthly_budget REAL NOT NULL DEFAULT 5000"); } catch {}
+    try { await db.run("ALTER TABLE settings ADD COLUMN currency TEXT NOT NULL DEFAULT '₹'"); } catch {}
+    try {
+      await db.run(`CREATE TABLE IF NOT EXISTS recurring_expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL,
+        category TEXT NOT NULL DEFAULT 'Other',
+        source TEXT NOT NULL DEFAULT 'UPI',
+        cadence TEXT NOT NULL DEFAULT 'monthly',
+        due_day INTEGER NOT NULL DEFAULT 1,
+        notes TEXT NOT NULL DEFAULT '',
+        last_logged_at TEXT,
+        created_at TEXT NOT NULL
+      )`);
+      await db.run("CREATE INDEX IF NOT EXISTS idx_recurring_expenses_user ON recurring_expenses(user_id)");
+      await db.run(`CREATE TABLE IF NOT EXISTS app_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'announcement',
+        target_user_id INTEGER,
+        created_by INTEGER,
+        created_at TEXT NOT NULL
+      )`);
+      await db.run("CREATE INDEX IF NOT EXISTS idx_app_notifications_created ON app_notifications(created_at)");
+      await db.run(`CREATE TABLE IF NOT EXISTS notification_reads (
+        user_id INTEGER NOT NULL,
+        notification_id INTEGER NOT NULL,
+        read_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, notification_id)
+      )`);
+    } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '12')");
 }
 
 async function migrateIfNeeded(db: DB) {

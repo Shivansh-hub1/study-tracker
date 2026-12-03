@@ -133,17 +133,6 @@ export default function DsaPage() {
         </div>
       </div>
 
-      {(data.revision_due?.length || 0) > 0 && (
-        <Link href="/revision" className="card" style={{ display: "flex", alignItems: "center", gap: 12, borderColor: "var(--warn)", textDecoration: "none" }}>
-          <RotateCcw size={20} style={{ color: "var(--warn)", flexShrink: 0 }} />
-          <span style={{ flex: 1, fontSize: 14 }}>
-            <b>{data.revision_due.length} topic{data.revision_due.length === 1 ? "" : "s"} due for revision</b>
-            <span style={{ color: "var(--muted)" }}> — review them all in one place</span>
-          </span>
-          <span className="btn btn-sm btn-primary">Review now</span>
-        </Link>
-      )}
-
       {!hasDsaSubject && (
         <div className="card" style={{ borderColor: "var(--accent)" }}>
           <b style={{ fontSize: 14 }}>Step 1: create your DSA subject</b>

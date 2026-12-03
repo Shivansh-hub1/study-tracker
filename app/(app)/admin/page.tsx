@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Users, Eye, Pencil, Trash2, ShieldCheck, Clock, Activity, UserCheck,
-  KeyRound, Search, BookOpen, Target, ListChecks, Mail, BellOff,
+  KeyRound, Search, BookOpen, Target, ListChecks, Mail, BellOff, Bell, Send,
 } from "lucide-react";
 import { useFetch, api } from "@/lib/client";
 import { fmtMinutes, timeAgo, prettyDate, prettyDT } from "@/lib/utils";
@@ -16,6 +16,14 @@ import { bustCache } from "@/lib/client";
 export default function AdminPage() {
   const { toast } = useToast();
   const { data, loading, error, setData } = useFetch("/api/admin/users");
+  const { data: notifData, reload: reloadNotifs } = useFetch("/api/admin/notifications");
+  const sentNotifs: any[] = notifData?.notifications || [];
+  const [nTitle, setNTitle] = useState("");
+  const [nBody, setNBody] = useState("");
+  const [nCat, setNCat] = useState("announcement");
+  const [nTarget, setNTarget] = useState("");
+  const [nWebPush, setNWebPush] = useState(true);
+  const [nBusy, setNBusy] = useState(false);
 
 
   const users = useMemo(() => data?.users || [], [data]);
@@ -137,6 +145,41 @@ export default function AdminPage() {
     }
   };
 
+  const pushCustomNotification = async () => {
+    setNBusy(true);
+    try {
+      const res = await api("/api/admin/notifications", {
+        method: "POST",
+        body: JSON.stringify({
+          title: nTitle,
+          body: nBody,
+          category: nCat,
+          target_user_id: nTarget ? Number(nTarget) : null,
+          sendWebPush: nWebPush,
+        }),
+      });
+      playSound("success");
+      toast(`Notification pushed (${res.webPushSent || 0} web push delivered)`, "success");
+      setNTitle("");
+      setNBody("");
+      reloadNotifs();
+    } catch (e: any) {
+      toast(e.message || "Failed to send notification", "error");
+    } finally {
+      setNBusy(false);
+    }
+  };
+
+  const deleteNotification = async (id: number) => {
+    try {
+      await api(`/api/admin/notifications?id=${id}`, { method: "DELETE" });
+      toast("Notification removed", "success");
+      reloadNotifs();
+    } catch (e: any) {
+      toast(e.message, "error");
+    }
+  };
+
   if (error) {
     return (
       <div className="card">
@@ -168,6 +211,55 @@ export default function AdminPage() {
         <Stat icon={<UserCheck size={22} />} label="Active today" value={String(activeToday)} accent="#10b981" />
         <Stat icon={<ListChecks size={22} />} label="Total sessions" value={String(totalSessions)} accent="#dd5b00" />
         <Stat icon={<Activity size={22} />} label="Study time (all users)" value={fmtMinutes(Math.round(totalSec / 60))} accent="#ff64c8" />
+      </div>
+
+      <div className="card">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+          <Bell size={18} style={{ color: "var(--accent)" }} />
+          <h2 style={{ fontSize: 15, margin: 0 }}>Push Custom App Notifications</h2>
+        </div>
+        <div className="grid grid-2" style={{ gap: 12 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <input className="input" value={nTitle} onChange={(e) => setNTitle(e.target.value)} placeholder="Notification title (e.g. Mock Test Tonight)" />
+            <textarea className="input" style={{ minHeight: 84, resize: "vertical" }} value={nBody} onChange={(e) => setNBody(e.target.value)} placeholder="Message shown in app & Android notification shade..." />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <select className="select" style={{ flex: 1 }} value={nTarget} onChange={(e) => setNTarget(e.target.value)}>
+                <option value="">Broadcast: All Users</option>
+                {users.map((u: any) => <option key={u.id} value={u.id}>User: {u.name} ({u.email})</option>)}
+              </select>
+              <select className="select" style={{ width: 150 }} value={nCat} onChange={(e) => setNCat(e.target.value)}>
+                <option value="announcement">Announcement</option>
+                <option value="reminder">Reminder</option>
+                <option value="update">Update</option>
+                <option value="alert">Alert</option>
+              </select>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+              <input type="checkbox" checked={nWebPush} onChange={(e) => setNWebPush(e.target.checked)} />
+              Also trigger Web Push for subscribed browsers
+            </label>
+            <button className="btn btn-primary" disabled={nBusy || !nTitle.trim() || !nBody.trim()} onClick={pushCustomNotification}>
+              <Send size={15} /> {nBusy ? "Pushing…" : "Send Notification to App"}
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 260, overflowY: "auto" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>Recent Sent ({sentNotifs.length})</div>
+            {sentNotifs.length === 0 ? (
+              <p style={{ fontSize: 13, color: "var(--muted)" }}>No custom notifications pushed yet.</p>
+            ) : sentNotifs.map((n: any) => (
+              <div key={n.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 11px", background: "var(--surface-2)", borderRadius: 10, border: "1px solid var(--border)" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{n.title} <span className="badge" style={{ fontSize: 10 }}>{n.category}</span></div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>{n.body}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                    {n.target_user_id ? `To ${n.target_name || `User #${n.target_user_id}`}` : "Broadcast (All Users)"} · {timeAgo(n.created_at)}
+                  </div>
+                </div>
+                <button className="iconbtn" style={{ width: 28, height: 28 }} title="Delete" onClick={() => deleteNotification(n.id)}><Trash2 size={12} /></button>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="card card-pad-0">

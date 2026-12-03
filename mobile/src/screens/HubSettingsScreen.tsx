@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Switch, Alert } from "react-native";
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Switch, Alert, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useApp } from "../context";
-import { api, tzOffsetMin } from "../api";
+import { api, BASE_URL, getToken, tzOffsetMin } from "../api";
 import { APP_THEMES, getFlairIconName, TABULAR } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -43,7 +43,7 @@ export function HubScreen() {
       : []),
     { screen: "Settings", title: "Settings & Account", sub: "Profile photo, budget, Pomodoro, themes & security", icon: "settings-outline", highlight: false },
     { screen: "Analytics", title: "Progress & Analytics", sub: "Overview, 30d/12w/6m trends, peak hours & mastery", icon: "stats-chart-outline", highlight: false },
-    { screen: "Roadmaps", title: "DSA & WebDev Roadmaps", sub: "Structured coding tracks & spaced revision", icon: "map-outline", highlight: false },
+    { screen: "Roadmaps", title: "DSA & WebDev Roadmaps", sub: "Structured coding tracks & module checklists", icon: "map-outline", highlight: false },
     { screen: "Achievements", title: "Achievements & Badges", sub: "Milestones, streaks & XP targets", icon: "trophy-outline", highlight: false },
     { screen: "Shop", title: "XP Shop", sub: "Streak freezes, themes, pets & titles", icon: "cart-outline", highlight: false },
     { screen: "Room", title: "Study Buddy Room", sub: "Synced Pomodoro timer & reactions", icon: "people-outline", highlight: false },
@@ -145,6 +145,11 @@ export function SettingsScreen() {
         setRounds(String(s.pomo_rounds ?? 4));
         setAutoNext(s.auto_next === 1);
         if (s.daily_email_time) setEmailTime(s.daily_email_time);
+        if (s.monthly_budget || s.currency) {
+          const b = Number(s.monthly_budget) > 0 ? Number(s.monthly_budget) : uiPrefs.monthlyBudget;
+          setBudgetDraft(String(b));
+          setUiPrefs({ monthlyBudget: b, ...(s.currency ? { currency: s.currency } : {}) });
+        }
       }
       setOwnedItems((sh.items || []).filter((i: any) => i.owned));
     }).catch(() => {});
@@ -226,6 +231,31 @@ export function SettingsScreen() {
       Alert.alert("Upload failed", e?.message || "Could not upload photo");
     } finally {
       setPfpBusy(false);
+    }
+  };
+
+  const exportStudyData = async (fmt: "csv" | "json") => {
+    setBusy(true);
+    try {
+      const tok = await getToken();
+      const res = await fetch(`${BASE_URL}/api/export?format=${fmt}`, {
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        let msg = "Could not export data";
+        try { msg = JSON.parse(text).error || msg; } catch {}
+        Alert.alert("Export", msg);
+        return;
+      }
+      await Share.share({
+        title: `FocusFlow Export (${fmt.toUpperCase()})`,
+        message: text,
+      });
+    } catch (e: any) {
+      Alert.alert("Export failed", e?.message || "Could not export");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -518,14 +548,37 @@ export function SettingsScreen() {
           </Card>
 
           <Card>
+            <SectionTitle title="Notifications & Focus Audio" />
+            {renderToggleRow("Focus timer alerts", "Android notification when Pomodoro or Countdown ends", uiPrefs.timerNotifications, (v) => setUiPrefs({ timerNotifications: v }))}
+            {renderToggleRow("Completion chime sound", "Play soft bell chime when timer finishes", uiPrefs.soundEffects, (v) => setUiPrefs({ soundEffects: v }))}
+            {renderToggleRow("Ambient audio by default", "Start focus background audio automatically in timer", uiPrefs.ambientAudio, (v) => setUiPrefs({ ambientAudio: v }))}
+            {renderToggleRow("Daily study reminder alert", `Local Android reminder at ${uiPrefs.dailyReminderTime}`, uiPrefs.dailyReminder, (v) => setUiPrefs({ dailyReminder: v }))}
+            {uiPrefs.dailyReminder && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                {["18:00", "20:00", "21:30", "22:30"].map((tm) => (
+                  <Chip key={tm} label={tm} active={uiPrefs.dailyReminderTime === tm} onPress={() => setUiPrefs({ dailyReminderTime: tm })} />
+                ))}
+              </View>
+            )}
+          </Card>
+
+          <Card>
             <SectionTitle title="Expense Budget & Currency" right={<BadgePill label={`${uiPrefs.currency}${uiPrefs.monthlyBudget}`} tone="accent" />} />
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Currency Symbol</Text>
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Currency Symbol (synced)</Text>
             <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
               {["₹", "$", "€", "£"].map((c) => (
-                <Chip key={c} label={c} active={uiPrefs.currency === c} onPress={() => setUiPrefs({ currency: c })} />
+                <Chip
+                  key={c}
+                  label={c}
+                  active={uiPrefs.currency === c}
+                  onPress={() => {
+                    setUiPrefs({ currency: c });
+                    saveSettings({ currency: c }, `Currency updated to ${c}`);
+                  }}
+                />
               ))}
             </View>
-            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Monthly Study Budget</Text>
+            <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 6 }}>Monthly Study Budget (synced)</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
               {[2000, 5000, 10000, 20000].map((amt) => (
                 <Chip
@@ -535,6 +588,7 @@ export function SettingsScreen() {
                   onPress={() => {
                     setBudgetDraft(String(amt));
                     setUiPrefs({ monthlyBudget: amt });
+                    saveSettings({ monthly_budget: amt }, `Monthly budget set to ${uiPrefs.currency}${amt}`);
                   }}
                 />
               ))}
@@ -549,13 +603,14 @@ export function SettingsScreen() {
                 style={[inputStyle, TABULAR, { flex: 1 }]}
               />
               <Btn
-                label="Apply Budget"
+                label="Save Budget"
                 variant="tonal"
+                busy={busy}
                 onPress={() => {
                   const val = Math.max(100, Math.round(Number(budgetDraft) || 5000));
                   setBudgetDraft(String(val));
                   setUiPrefs({ monthlyBudget: val });
-                  Alert.alert("Budget Updated", `Monthly budget set to ${uiPrefs.currency}${val}`);
+                  saveSettings({ monthly_budget: val, currency: uiPrefs.currency }, `Synced budget: ${uiPrefs.currency}${val}`);
                 }}
               />
             </View>
@@ -626,6 +681,26 @@ export function SettingsScreen() {
             </View>
             <Btn label="Save Account Changes" variant="primary" busy={busy} onPress={saveAccount} />
             <Btn label="Sign Out" variant="danger" onPress={logout} style={{ marginTop: 10 }} />
+          </Card>
+
+          <Card>
+            <SectionTitle title="Data Export & Public Profile" />
+            <Text style={{ color: theme.muted, fontSize: 12.5, marginBottom: 10 }}>
+              Export study logs or share your FocusFlow profile link (requires Data Export unlock for CSV/JSON).
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Btn label="Export CSV" variant="tonal" busy={busy} onPress={() => exportStudyData("csv")} style={{ flex: 1 }} />
+              <Btn label="Export JSON" variant="tonal" busy={busy} onPress={() => exportStudyData("json")} style={{ flex: 1 }} />
+            </View>
+            {user?.username ? (
+              <Btn
+                label={`Share /u/${user.username}`}
+                variant="default"
+                icon={<Ionicons name="share-social-outline" size={16} color={theme.text} />}
+                style={{ marginTop: 8 }}
+                onPress={() => Share.share({ message: `Track my FocusFlow progress: ${BASE_URL}/u/${user.username}` })}
+              />
+            ) : null}
           </Card>
 
           <Card>

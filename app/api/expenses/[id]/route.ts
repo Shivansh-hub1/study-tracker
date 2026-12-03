@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
 const SELECT_SQL =
-  "SELECT id, user_id, COALESCE(type, 'expense') as type, title, amount, category, COALESCE(NULLIF(source, ''), 'UPI') as source, spent_at, notes, created_at FROM expenses";
+  "SELECT id, user_id, COALESCE(type, 'expense') as type, title, amount, category, COALESCE(NULLIF(source, ''), 'UPI') as source, COALESCE(to_source, '') as to_source, spent_at, notes, created_at FROM expenses";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getSessionUser();
@@ -29,12 +29,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   bustUser(user.id);
   await db.run(
-    "UPDATE expenses SET type = ?, title = ?, amount = ?, category = ?, source = ?, spent_at = ?, notes = ? WHERE id = ? AND user_id = ?",
+    "UPDATE expenses SET type = ?, title = ?, amount = ?, category = ?, source = ?, to_source = ?, spent_at = ?, notes = ? WHERE id = ? AND user_id = ?",
     data.type,
     data.title,
     data.amount,
     data.category,
     data.source,
+    data.to_source,
     data.spent_at,
     data.notes,
     id,

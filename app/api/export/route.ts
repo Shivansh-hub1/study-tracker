@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
 
   const subjects = await db.all("SELECT id, name, color, target_minutes, created_at FROM subjects WHERE user_id = ?", user.id);
   const goals = await db.all("SELECT id, title, kind, target, created_at FROM goals WHERE user_id = ?", user.id);
+  const expenses = await db.all("SELECT id, type, title, amount, category, source, to_source, spent_at, notes, created_at FROM expenses WHERE user_id = ? ORDER BY spent_at DESC", user.id);
   const timetablesRaw = (await db.all("SELECT id, name, config, slots, created_at FROM timetables WHERE user_id = ?", user.id)) as any[];
   const payload = {
     exported_at: new Date().toISOString(),
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
     subjects,
     sessions,
     goals,
+    expenses,
     timetables: timetablesRaw.map((t) => { const safe = (s: string, fb: any) => { try { return JSON.parse(s); } catch { return fb; } }; return { ...t, config: safe(t.config, {}), slots: safe(t.slots, []) }; }),
   };
   return new NextResponse(JSON.stringify(payload, null, 2), {

@@ -21,6 +21,12 @@ export interface ThemePalette {
 export const TABULAR = { fontVariant: ["tabular-nums"] as ("tabular-nums")[] };
 
 export const APP_THEMES: Record<string, ThemePalette> = {
+  amoled: {
+    id: "amoled", name: "AMOLED Pure", dark: true,
+    bg: "#000000", surface: "#06070a", surfaceAlt: "#0e1017", card: "#0a0b10", border: "#1f2436",
+    text: "#f8fafc", muted: "#8c93aa", accent: "#3b82f6", onAccent: "#ffffff", accentText: "#60a5fa", accentSoft: "#3b82f624",
+    success: "#10b981", warn: "#f59e0b", danger: "#ef4444",
+  },
   dark: {
     id: "dark", name: "Dark", dark: true,
     bg: "#0e0f14", surface: "#16171f", surfaceAlt: "#1c1e28", card: "#1d1e27", border: "#2b2d3b",
@@ -107,8 +113,8 @@ export const APP_THEMES: Record<string, ThemePalette> = {
   },
   obsidian: {
     id: "obsidian", name: "Obsidian OLED", dark: true,
-    bg: "#000000", surface: "#0b0b10", surfaceAlt: "#13131b", card: "#101017", border: "#242433",
-    text: "#ffffff", muted: "#9191ab", accent: "#3b82f6", onAccent: "#ffffff", accentText: "#93c5fd", accentSoft: "#3b82f626",
+    bg: "#000000", surface: "#06060b", surfaceAlt: "#0e0e16", card: "#0a0a11", border: "#25263a",
+    text: "#ffffff", muted: "#9294b0", accent: "#6366f1", onAccent: "#ffffff", accentText: "#a5b4fc", accentSoft: "#6366f128",
     success: "#22c55e", warn: "#f59e0b", danger: "#ef4444",
   },
   holo: {

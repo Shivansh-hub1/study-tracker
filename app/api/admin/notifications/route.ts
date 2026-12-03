@@ -1,0 +1,85 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getAdminUser } from "@/lib/auth";
+import { sendPushToUser } from "@/lib/push";
+
+export const dynamic = "force-dynamic";
+export const runtime = "edge";
+
+const CATS = ["announcement", "reminder", "update", "alert"] as const;
+
+export async function GET() {
+  const admin = await getAdminUser();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const db = await getDb();
+  const notifications = await db.all(
+    `SELECT n.*, u.name as target_name, u.email as target_email
+     FROM app_notifications n
+     LEFT JOIN users u ON u.id = n.target_user_id
+     ORDER BY n.id DESC
+     LIMIT 50`
+  );
+  return NextResponse.json({ notifications });
+}
+
+export async function POST(req: NextRequest) {
+  const admin = await getAdminUser();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const b = await req.json().catch(() => ({}));
+  const title = typeof b.title === "string" ? b.title.trim().slice(0, 100) : "";
+  const body = typeof b.body === "string" ? b.body.trim().slice(0, 500) : "";
+  const category = (CATS as readonly string[]).includes(b.category) ? String(b.category) : "announcement";
+  const targetUserId = b.target_user_id ? Number(b.target_user_id) : null;
+  const alsoWebPush = b.sendWebPush !== false;
+
+  if (!title || !body) {
+    return NextResponse.json({ error: "Notification title and message are required" }, { status: 400 });
+  }
+  if (targetUserId !== null && (!Number.isFinite(targetUserId) || targetUserId <= 0)) {
+    return NextResponse.json({ error: "Invalid target user" }, { status: 400 });
+  }
+
+  const db = await getDb();
+  const info = await db.run(
+    "INSERT INTO app_notifications (title, body, category, target_user_id, created_by, created_at) VALUES (?,?,?,?,?,?)",
+    title,
+    body,
+    category,
+    targetUserId,
+    admin.id,
+    new Date().toISOString()
+  );
+
+  let webPushSent = 0;
+  if (alsoWebPush) {
+    if (targetUserId) {
+      webPushSent = await sendPushToUser(db, targetUserId, { title, body, url: "/dashboard" }).catch(() => 0);
+    } else {
+      const subs = await db.all<{ user_id: number }>("SELECT DISTINCT user_id FROM push_subscriptions");
+      for (const s of subs) {
+        webPushSent += await sendPushToUser(db, s.user_id, { title, body, url: "/dashboard" }).catch(() => 0);
+      }
+    }
+  }
+
+  const notification = await db.get("SELECT * FROM app_notifications WHERE id = ?", info.lastInsertRowid);
+  return NextResponse.json({ notification, webPushSent }, { status: 201 });
+}
+
+export async function DELETE(req: NextRequest) {
+  const admin = await getAdminUser();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const idParam = new URL(req.url).searchParams.get("id");
+  const id = Number(idParam);
+  if (!Number.isFinite(id) || id <= 0) {
+    return NextResponse.json({ error: "Invalid notification id" }, { status: 400 });
+  }
+  const db = await getDb();
+  await db.run("DELETE FROM notification_reads WHERE notification_id = ?", id);
+  const info = await db.run("DELETE FROM app_notifications WHERE id = ?", id);
+  if (!info.changes) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json({ ok: true });
+}

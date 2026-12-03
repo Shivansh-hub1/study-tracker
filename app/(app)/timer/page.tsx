@@ -62,16 +62,11 @@ export default function TimersPage() {
   const selSubject = subjects.find((s: any) => s.id === p.subjectId);
   const isDsa = !!selSubject && /dsa/i.test(selSubject.name || "");
   const isWeb = !!selSubject && !isDsa && /web|delta|mern/i.test(selSubject.name || "");
-  const isRevision = !!selSubject && !isDsa && !isWeb && /revis/i.test(selSubject.name || "");
   const currentDsaTitle = dsaTopics.find((t: any) => t.key === dsaData?.current)?.title || "";
   const currentWebTitle = webTopics.find((t: any) => t.key === webData?.current)?.title || "";
   const journeyTopics = isDsa ? dsaTopics : webTopics;
   const journeyCurrent = isDsa ? currentDsaTitle : currentWebTitle;
   const journeyEndpoint = isDsa ? "/api/dsa" : "/api/webdev";
-  const revisionDueAll: any[] = [
-    ...(dsaData?.revision_due || []).map((r: any) => ({ ...r, key: `dsa:${r.key}`, tag: "DSA" })),
-    ...(webData?.revision_due || []).map((r: any) => ({ ...r, key: `web:${r.key}`, tag: "Web" })),
-  ].sort((a, b) => (b.days_ago || 0) - (a.days_ago || 0));
   const activeKey = isDsa ? dsaData?.current : webData?.current;
   const selTopic = journeyTopics.find((t: any) => t.title === p.topic) || journeyTopics.find((t: any) => t.key === activeKey);
   const selLectures: any[] = selTopic?.lectures || [];
@@ -769,27 +764,6 @@ export default function TimersPage() {
           </div>
         )}
 
-        {isRevision && (
-          <div className="journey-card" style={{ width: "100%", padding: "16px", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <div style={{ width: 32, height: 32, borderRadius: 10, background: "#f59e0b22", display: "grid", placeItems: "center", color: "#f59e0b" }}><History size={16} /></div>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>Revise Due Topics</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>{revisionDueAll.length} topics need revision • most overdue first</div>
-              </div>
-              {revisionDueAll.length === 0 && <span className="badge" style={{ marginLeft: "auto", background: "#10b98122", color: "#10b981", display: "inline-flex", alignItems: "center", gap: 3 }}>All caught up <Check size={11} strokeWidth={2.5} /></span>}
-            </div>
-            {revisionDueAll.length > 0 && (
-              <select className="select" style={{ width: "100%", borderRadius: 12, padding: "12px 14px", fontWeight: 600 }} value="" onChange={(e) => { if (e.target.value) persist({ ...p, topic: e.target.value }); }}>
-                <option value="">Pick a due topic…</option>
-                {revisionDueAll.map((r: any) => (
-                  <option key={r.key} value={r.title}>{r.tag} · {r.title} · {r.days_ago}d ago</option>
-                ))}
-              </select>
-            )}
-            <a href="/revision" style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)", textAlign: "center", background: "var(--accent-soft)", padding: "8px", borderRadius: 10 }}>Open revision → {revisionDueAll.length} due</a>
-          </div>
-        )}
       </div>
 
       {/* RIGHT — SIDE PANEL — Improved cards */}

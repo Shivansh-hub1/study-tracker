@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_THEMES, ThemePalette } from "./theme";
 import { api, flushOfflineQueue, getOfflineQueue, getToken, setToken, setUnauthorizedHandler } from "./api";
+import { initNotifications, presentAdminNotifications, syncDailyReminderNotification } from "./notifications";
 
 export interface AuthUser {
   id: number;
@@ -18,6 +20,15 @@ export interface FlairState {
   pet: string;
 }
 
+export interface AppNotification {
+  id: number;
+  title: string;
+  body: string;
+  category: string;
+  created_at: string;
+  is_read: number;
+}
+
 export type MobileNavStyle = "floating" | "classic";
 
 export interface UiPrefsState {
@@ -29,6 +40,11 @@ export interface UiPrefsState {
   stopwatchLapsHaptic: boolean;
   confirmReset: boolean;
   showDailyQuote: boolean;
+  soundEffects: boolean;
+  ambientAudio: boolean;
+  timerNotifications: boolean;
+  dailyReminder: boolean;
+  dailyReminderTime: string;
   monthlyBudget: number;
   currency: string;
 }
@@ -42,6 +58,11 @@ const DEFAULT_UI_PREFS: UiPrefsState = {
   stopwatchLapsHaptic: true,
   confirmReset: true,
   showDailyQuote: true,
+  soundEffects: true,
+  ambientAudio: false,
+  timerNotifications: true,
+  dailyReminder: false,
+  dailyReminderTime: "20:00",
   monthlyBudget: 5000,
   currency: "₹",
 };
@@ -59,6 +80,11 @@ interface AppContextValue {
   resetUiPrefs: () => void;
   features: { habits: boolean; planner: boolean; smartPlan: boolean };
   refreshFeatures: () => Promise<void>;
+  notifications: AppNotification[];
+  unreadCount: number;
+  refreshNotifications: () => Promise<void>;
+  markNotificationsRead: () => Promise<void>;
+  syncServerSettings: () => Promise<void>;
   queuedCount: number;
   refreshQueued: () => Promise<void>;
   syncOffline: () => Promise<number>;
@@ -76,10 +102,12 @@ const PREF_KEY = "ff_mobile_prefs";
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [themeId, setThemeState] = useState("dark");
+  const [themeId, setThemeState] = useState("amoled");
   const [flair, setFlairState] = useState<FlairState>({ avatar: "", title: "", pet: "" });
   const [uiPrefs, setUiPrefsState] = useState<UiPrefsState>(DEFAULT_UI_PREFS);
   const [features, setFeatures] = useState({ habits: false, planner: false, smartPlan: true });
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [queuedCount, setQueuedCount] = useState(0);
 
   const persistPrefs = async (nextTheme: string, nextFlair: FlairState, nextUi: UiPrefsState) => {
@@ -89,7 +117,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setThemeId = useCallback((id: string) => {
-    const valid = APP_THEMES[id] ? id : "dark";
+    const valid = APP_THEMES[id] ? id : "amoled";
     setThemeState(valid);
     persistPrefs(valid, flair, uiPrefs);
   }, [flair, uiPrefs]);
@@ -110,14 +138,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         navStyle: patch.navStyle === "classic" || patch.navStyle === "floating" ? patch.navStyle : prev.navStyle,
       };
       persistPrefs(themeId, flair, next);
+      if (patch.dailyReminder !== undefined || patch.dailyReminderTime !== undefined) {
+        syncDailyReminderNotification(next.dailyReminder, next.dailyReminderTime);
+      }
       return next;
     });
   }, [themeId, flair]);
 
   const resetUiPrefs = useCallback(() => {
-    setThemeState("dark");
+    setThemeState("amoled");
     setUiPrefsState(DEFAULT_UI_PREFS);
-    persistPrefs("dark", flair, DEFAULT_UI_PREFS);
+    syncDailyReminderNotification(false);
+    persistPrefs("amoled", flair, DEFAULT_UI_PREFS);
   }, [flair]);
 
   const refreshQueued = useCallback(async () => {
@@ -137,6 +169,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  const syncServerSettings = useCallback(async () => {
+    try {
+      const res = await api<{ settings?: any }>("/api/settings");
+      const s = res?.settings;
+      if (s && (s.monthly_budget || s.currency)) {
+        setUiPrefsState((prev) => {
+          const next = {
+            ...prev,
+            monthlyBudget: Number(s.monthly_budget) > 0 ? Number(s.monthly_budget) : prev.monthlyBudget,
+            currency: typeof s.currency === "string" && s.currency ? s.currency : prev.currency,
+          };
+          persistPrefs(themeId, flair, next);
+          return next;
+        });
+      }
+    } catch {}
+  }, [themeId, flair]);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await api<{ notifications: AppNotification[]; unreadCount: number }>("/api/notifications");
+      const list = res.notifications || [];
+      setNotifications(list);
+      setUnreadCount(res.unreadCount || 0);
+      await presentAdminNotifications(list);
+    } catch {}
+  }, []);
+
+  const markNotificationsRead = useCallback(async () => {
+    try {
+      await api("/api/notifications", { method: "POST", body: JSON.stringify({ all: true }) });
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      setUnreadCount(0);
+    } catch {}
+  }, []);
+
   const refreshUser = useCallback(async () => {
     const res = await api<{ user: AuthUser }>("/api/auth/me");
     setUser(res.user);
@@ -144,6 +212,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
+    initNotifications();
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(PREF_KEY);
@@ -161,6 +230,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               stopwatchLapsHaptic: p.uiPrefs.stopwatchLapsHaptic !== false,
               confirmReset: p.uiPrefs.confirmReset !== false,
               showDailyQuote: p.uiPrefs.showDailyQuote !== false,
+              soundEffects: p.uiPrefs.soundEffects !== false,
+              ambientAudio: Boolean(p.uiPrefs.ambientAudio),
+              timerNotifications: p.uiPrefs.timerNotifications !== false,
+              dailyReminder: Boolean(p.uiPrefs.dailyReminder),
+              dailyReminderTime: typeof p.uiPrefs.dailyReminderTime === "string" ? p.uiPrefs.dailyReminderTime : "20:00",
               monthlyBudget: Number(p.uiPrefs.monthlyBudget) > 0 ? Number(p.uiPrefs.monthlyBudget) : 5000,
               currency: typeof p.uiPrefs.currency === "string" && p.uiPrefs.currency ? p.uiPrefs.currency : "₹",
             });
@@ -169,20 +243,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {}
 
       await refreshFeatures();
-
       await refreshQueued();
       const tok = await getToken();
       if (tok) {
         try {
           await refreshUser();
           await syncOffline();
+          await syncServerSettings();
+          await refreshNotifications();
         } catch {
           setUser(null);
         }
       }
       setBooting(false);
     })();
-  }, [refreshFeatures, refreshQueued, refreshUser, syncOffline]);
+  }, [refreshFeatures, refreshNotifications, refreshQueued, refreshUser, syncOffline, syncServerSettings]);
+
+  useEffect(() => {
+    if (!user) return;
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") refreshNotifications();
+    });
+    return () => sub.remove();
+  }, [user, refreshNotifications]);
 
   const login = async (email: string, password: string) => {
     const res = await api<{ ok: boolean; token?: string }>("/api/auth/login", {
@@ -192,6 +275,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (res.token) await setToken(res.token);
     await refreshUser();
     await syncOffline();
+    await syncServerSettings();
+    await refreshNotifications();
   };
 
   const signup = async (name: string, email: string, password: string) => {
@@ -201,12 +286,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (res.token) await setToken(res.token);
     await refreshUser();
+    await refreshNotifications();
   };
 
   const logout = async () => {
     try { await api("/api/auth/logout", { method: "POST" }); } catch {}
     await setToken(null);
     setUser(null);
+    setNotifications([]);
+    setUnreadCount(0);
   };
 
   return (
@@ -214,7 +302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         booting,
         user,
-        theme: APP_THEMES[themeId] || APP_THEMES.dark,
+        theme: APP_THEMES[themeId] || APP_THEMES.amoled,
         themeId,
         setThemeId,
         flair,
@@ -224,6 +312,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetUiPrefs,
         features,
         refreshFeatures,
+        notifications,
+        unreadCount,
+        refreshNotifications,
+        markNotificationsRead,
+        syncServerSettings,
         queuedCount,
         refreshQueued,
         syncOffline,

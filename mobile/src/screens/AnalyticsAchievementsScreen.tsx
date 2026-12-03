@@ -42,24 +42,27 @@ export function AnalyticsScreen() {
   const [goals, setGoals] = useState<any[]>([]);
   const [dsa, setDsa] = useState<any>(null);
   const [web, setWeb] = useState<any>(null);
+  const [unlockYear, setUnlockYear] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const off = tzOffsetMin();
-      const [stRes, seRes, gRes, dRes, wRes] = await Promise.all([
+      const [stRes, seRes, gRes, dRes, wRes, shRes] = await Promise.all([
         api(`/api/stats?offset=${off}`),
         api("/api/settings").catch(() => null),
         api("/api/goals").catch(() => null),
         api("/api/dsa").catch(() => null),
         api("/api/webdev").catch(() => null),
+        api("/api/shop").catch(() => null),
       ]);
       setStats(stRes.stats);
       if (seRes?.settings?.daily_target_min) setDailyTarget(Number(seRes.settings.daily_target_min));
       if (gRes?.goals) setGoals(gRes.goals);
       if (dRes) setDsa(dRes);
       if (wRes) setWeb(wRes);
+      setUnlockYear(Boolean((shRes?.items || []).some((i: any) => i.key === "unlock_year" && i.owned)));
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Could not load analytics");
     } finally {
@@ -74,7 +77,7 @@ export function AnalyticsScreen() {
     const weekly: Array<{ week: string; minutes: number; sessions: number }> = stats?.weekly || [];
     const monthly: Array<{ month: string; minutes: number; sessions: number }> = stats?.monthly || [];
     const hourly: number[] = stats?.hourly || Array(24).fill(0);
-    const heat: Array<{ date: string; minutes: number; frozen: boolean }> = (stats?.heat || []).slice(-112);
+    const heat: Array<{ date: string; minutes: number; frozen: boolean }> = (stats?.heat || []).slice(unlockYear ? -140 : -84);
 
     const best = daily.slice().sort((a, b) => b.minutes - a.minutes)[0];
     const peakIdx = hourly.reduce((bi, v, i, arr) => (v > arr[bi] ? i : bi), 0);
@@ -117,7 +120,7 @@ export function AnalyticsScreen() {
       curWeek, prevWeek, weekDeltaPct, typeMap, totalModeMin, buckets,
       totalSubjectMin, unlockedCount,
     };
-  }, [dailyTarget, stats]);
+  }, [dailyTarget, stats, unlockYear]);
 
   const doTransfer = (fromDay: string) => {
     const d = new Date(fromDay + "T12:00:00Z");
@@ -186,7 +189,7 @@ export function AnalyticsScreen() {
             </View>
             <ProgressBar ratio={stats?.xpNeed ? (stats.xpInto || 0) / stats.xpNeed : 0} color={theme.accent} height={8} />
             <Text style={[{ color: theme.muted, fontSize: 12, marginTop: 6 }, TABULAR]}>
-              {stats ? `${stats.xpInto}/${stats.xpNeed} XP to Level ${(stats.level ?? 1) + 1}` : "—"} · {stats?.revised || 0} revised topics
+              {stats ? `${stats.xpInto}/${stats.xpNeed} XP to Level ${(stats.level ?? 1) + 1}` : "—"} · {stats?.totalSessions || 0} total sessions
             </Text>
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
@@ -248,7 +251,7 @@ export function AnalyticsScreen() {
 
           <Card>
             <SectionTitle
-              title="Activity Heatmap (16 Weeks)"
+              title={unlockYear ? "Activity Heatmap (20w Unlocked)" : "Activity Heatmap (12 Weeks)"}
               right={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   <Text style={{ color: theme.muted, fontSize: 10.5 }}>Less</Text>
@@ -508,7 +511,7 @@ export function AnalyticsScreen() {
                     </View>
                     <ProgressBar ratio={total ? done / total : 0} color={track.color} height={7} />
                     <Text style={[{ color: theme.muted, fontSize: 11.5 }, TABULAR]}>
-                      {fmtMinutes(Math.round((track.data?.total_sec || 0) / 60))} logged · {track.data?.revised_count || 0} revised · {track.data?.revision_due?.length || 0} due
+                      {fmtMinutes(Math.round((track.data?.total_sec || 0) / 60))} focused · {done} completed
                     </Text>
                   </View>
                 );

@@ -8,7 +8,7 @@ import { api } from "../api";
 import { fmtMinutes, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, EmptyState, ProgressBar, ScreenHeader, SegmentedControl } from "../ui";
 
-type Tab = "dsa" | "webdev" | "revision";
+type Tab = "dsa" | "webdev";
 
 export function RoadmapsScreen() {
   const { theme } = useApp();
@@ -77,10 +77,7 @@ export function RoadmapsScreen() {
             <BadgePill label={fmtMinutes(Math.round((activeData.total_sec || 0) / 60))} tone="accent" />
           </View>
           <ProgressBar ratio={activeData.total ? activeData.done / activeData.total : 0} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
-            <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>
-              Revised: {activeData.revised_count || 0} · Due: {activeData.revision_due?.length || 0}
-            </Text>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", marginTop: 10 }}>
             <TouchableOpacity
               hitSlop={8}
               onPress={() => Alert.alert("Reset progress?", "Reset all topics in this track back to todo?", [
@@ -166,80 +163,22 @@ export function RoadmapsScreen() {
     );
   };
 
-  const renderRevision = () => {
-    const due = [
-      ...(dsa?.revision_due || []).map((x: any) => ({ ...x, track: "DSA", ep: "/api/dsa" })),
-      ...(web?.revision_due || []).map((x: any) => ({ ...x, track: "WebDev", ep: "/api/webdev" })),
-    ];
-    const upcoming = [
-      ...(dsa?.revision_upcoming || []).map((x: any) => ({ ...x, track: "DSA" })),
-      ...(web?.revision_upcoming || []).map((x: any) => ({ ...x, track: "WebDev" })),
-    ].slice(0, 12);
-
-    return (
-      <>
-        <Card>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>SM-2 Revision Queue</Text>
-            <BadgePill label={`${due.length} due`} tone={due.length > 0 ? "warn" : "success"} />
-          </View>
-          <Text style={{ color: theme.muted, fontSize: 12.5 }}>Rate recall to schedule your next interval (+5 XP per topic).</Text>
-        </Card>
-        {due.length === 0 ? (
-          <Card><EmptyState icon="checkmark-done-circle-outline" title="All caught up" hint="Topics finished 3+ days ago appear here for spaced repetition." /></Card>
-        ) : (
-          due.map((item: any) => (
-            <Card key={`${item.track}:${item.key}`}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
-                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, flex: 1 }}>{item.title}</Text>
-                <BadgePill label={item.track} tone="accent" />
-              </View>
-              <Text style={{ color: theme.muted, fontSize: 12, marginBottom: 12 }}>
-                Completed {item.days_ago}d ago{item.rev_days >= 0 ? ` · Revised ${item.rev_days}d ago` : " · Never revised"}
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Btn label="Again" variant="danger" onPress={() => postAction(item.ep, { action: "revise", key: item.key, rating: "again" })} style={{ flex: 1, minHeight: 40, paddingVertical: 8 }} textStyle={{ fontSize: 12.5 }} />
-                <Btn label="Hard" onPress={() => postAction(item.ep, { action: "revise", key: item.key, rating: "hard" })} style={{ flex: 1, minHeight: 40, paddingVertical: 8 }} textStyle={{ fontSize: 12.5 }} />
-                <Btn label="Good" variant="primary" onPress={() => postAction(item.ep, { action: "revise", key: item.key, rating: "good" })} style={{ flex: 1, minHeight: 40, paddingVertical: 8 }} textStyle={{ fontSize: 12.5 }} />
-              </View>
-            </Card>
-          ))
-        )}
-
-        {upcoming.length > 0 && (
-          <Card>
-            <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14, marginBottom: 8 }}>Upcoming Reviews</Text>
-            {upcoming.map((u: any, idx: number) => (
-              <View key={`${u.track}:${u.key}`} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 7, borderBottomWidth: idx === upcoming.length - 1 ? 0 : 0.75, borderBottomColor: theme.border }}>
-                <Text style={{ color: theme.text, fontSize: 13, flex: 1 }} numberOfLines={1}>{u.title} ({u.track})</Text>
-                <Text style={[{ color: theme.muted, fontSize: 12 }, TABULAR]}>in {u.days_left}d</Text>
-              </View>
-            ))}
-          </Card>
-        )}
-      </>
-    );
-  };
-
-  const dueCount = (dsa?.revision_due?.length || 0) + (web?.revision_due?.length || 0);
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
       >
-        <ScreenHeader title="Roadmaps" subtitle="Structured DSA, WebDev & SM-2 spaced repetition" />
+        <ScreenHeader title="Roadmaps" subtitle="Structured DSA & WebDev tracks" />
         <SegmentedControl
           value={tab}
           onChange={setTab}
           options={[
             { id: "dsa", label: "DSA" },
             { id: "webdev", label: "WebDev" },
-            { id: "revision", label: `Revision (${dueCount})` },
           ]}
         />
-        {tab === "revision" ? renderRevision() : renderTrack()}
+        {renderTrack()}
       </ScrollView>
     </SafeAreaView>
   );

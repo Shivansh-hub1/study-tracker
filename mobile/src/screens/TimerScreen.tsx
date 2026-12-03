@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity, Animated } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
+import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api, OfflineSessionPayload, queueSessionOffline } from "../api";
+import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
 
@@ -33,10 +35,32 @@ export function TimerScreen() {
   const [sec, setSec] = useState(25 * 60);
   const [saving, setSaving] = useState(false);
   const [laps, setLaps] = useState<number[]>([]);
+  const [ambientOn, setAmbientOn] = useState(uiPrefs.ambientAudio);
+  const [hasConfetti, setHasConfetti] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+
+  const chimePlayer = useAudioPlayer(require("../../assets/chime.wav"));
+  const ambientPlayer = useAudioPlayer(require("../../assets/ambient.wav"));
 
   const startedAtRef = useRef<number | null>(null);
   const anchorTimeRef = useRef<number>(0);
   const anchorSecRef = useRef<number>(0);
+  const notifIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    try {
+      ambientPlayer.loop = true;
+      if (ambientOn) ambientPlayer.play();
+      else ambientPlayer.pause();
+    } catch {}
+  }, [ambientOn, ambientPlayer]);
+
+  useEffect(() => {
+    return () => {
+      cancelScheduledNotification(notifIdRef.current);
+      try { ambientPlayer.pause(); } catch {}
+    };
+  }, [ambientPlayer]);
 
   useEffect(() => {
     if (!running || !uiPrefs.animations) {
@@ -58,7 +82,7 @@ export function TimerScreen() {
       if (route.params?.presetSubjectId !== undefined) {
         setSubjectId(route.params.presetSubjectId);
       }
-      Promise.all([api("/api/subjects"), api("/api/settings")]).then(([su, se]) => {
+      Promise.all([api("/api/subjects"), api("/api/settings"), api("/api/shop").catch(() => null)]).then(([su, se, sh]) => {
         setSubjects(su.subjects || []);
         const s = se.settings;
         if (s) {
@@ -72,6 +96,7 @@ export function TimerScreen() {
           setPomoCfg(cfg);
           if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
         }
+        setHasConfetti(Boolean((sh?.items || []).some((i: any) => i.key === "confetti" && i.owned)));
       }).catch(() => {});
     }, [running, mode, phase, route.params?.presetSubjectId])
   );
@@ -91,6 +116,14 @@ export function TimerScreen() {
     setSec(rem);
     if (rem === 0) {
       setRunning(false);
+      cancelScheduledNotification(notifIdRef.current);
+      notifIdRef.current = null;
+      if (uiPrefs.soundEffects) {
+        try {
+          chimePlayer.seekTo(0);
+          chimePlayer.play();
+        } catch {}
+      }
       if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (mode === "pomodoro") {
         if (phase === "work") {
@@ -101,12 +134,12 @@ export function TimerScreen() {
           setSec(nextDur);
           if (nextPhase === "long") setRound(1);
           else setRound((r) => r + 1);
-          if (pomoCfg.autoNext) startWithSec(nextDur);
+          if (pomoCfg.autoNext) startWithSec(nextDur, nextPhase === "long" ? "Long break finished!" : "Break finished — back to focus!");
         } else {
           setPhase("work");
           const wDur = phaseDuration("work");
           setSec(wDur);
-          if (pomoCfg.autoNext) startWithSec(wDur);
+          if (pomoCfg.autoNext) startWithSec(wDur, "Pomodoro focus block finished!");
         }
       } else {
         logSession(Math.max(60, (parseInt(customMin, 10) || 25) * 60));
@@ -124,17 +157,29 @@ export function TimerScreen() {
     return () => { clearInterval(id); sub.remove(); };
   }, [running, computeTick]);
 
-  const startWithSec = (initialSec: number) => {
+  const startWithSec = (initialSec: number, overrideNotifTitle?: string) => {
     startedAtRef.current ??= Date.now();
     anchorTimeRef.current = Date.now();
     anchorSecRef.current = initialSec;
     setRunning(true);
+    if (uiPrefs.timerNotifications && mode !== "stopwatch" && initialSec > 3) {
+      cancelScheduledNotification(notifIdRef.current);
+      const title = overrideNotifTitle || (mode === "pomodoro"
+        ? (phase === "work" ? "Pomodoro block finished!" : "Break finished — back to focus!")
+        : "Focus countdown finished!");
+      const body = activeSubject?.name ? `${activeSubject.name} · ${Math.round(initialSec / 60)}m completed.` : "Great focus session!";
+      scheduleTimerNotification(initialSec, title, body).then((id) => {
+        notifIdRef.current = id;
+      });
+    }
   };
 
   const toggleRun = () => {
     if (uiPrefs.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (running) {
       computeTick();
+      cancelScheduledNotification(notifIdRef.current);
+      notifIdRef.current = null;
       setRunning(false);
     } else {
       startWithSec(sec);
@@ -142,6 +187,8 @@ export function TimerScreen() {
   };
 
   const resetTimer = (targetMode = mode, targetPhase = phase, customM = customMin) => {
+    cancelScheduledNotification(notifIdRef.current);
+    notifIdRef.current = null;
     setRunning(false);
     startedAtRef.current = null;
     setLaps([]);
@@ -202,7 +249,11 @@ export function TimerScreen() {
     try {
       await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) });
       if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      Alert.alert("Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
+      if (hasConfetti) {
+        setCelebrating(true);
+        setTimeout(() => setCelebrating(false), 2600);
+      }
+      Alert.alert(hasConfetti ? "Session Saved!" : "Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
       setNotes("");
       if (!overrideSec) resetTimer();
     } catch (e: any) {
@@ -228,22 +279,39 @@ export function TimerScreen() {
           title="Focus Timer"
           subtitle={activeSubject ? `Subject: ${activeSubject.name}` : "All subjects · stays accurate in background"}
           right={
-            !(uiPrefs.zenFocus && running) ? (
-              <TouchableOpacity
-                onPress={() => nav.navigate("More", { screen: "Room" })}
-                activeOpacity={0.8}
-                style={{
-                  height: 44, flexDirection: "row", alignItems: "center", gap: 6,
-                  backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
-                  borderRadius: 14, paddingHorizontal: 12,
-                }}
-              >
-                <Ionicons name="people-outline" size={16} color={theme.accentText} />
-                <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
-              </TouchableOpacity>
-            ) : undefined
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <IconBtn
+                icon={ambientOn ? "musical-notes" : "musical-notes-outline"}
+                tone={ambientOn ? "accent" : "surface"}
+                label="Toggle ambient focus audio"
+                onPress={() => setAmbientOn((v) => !v)}
+              />
+              {!(uiPrefs.zenFocus && running) ? (
+                <TouchableOpacity
+                  onPress={() => nav.navigate("More", { screen: "Room" })}
+                  activeOpacity={0.8}
+                  style={{
+                    height: 44, flexDirection: "row", alignItems: "center", gap: 6,
+                    backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
+                    borderRadius: 14, paddingHorizontal: 12,
+                  }}
+                >
+                  <Ionicons name="people-outline" size={16} color={theme.accentText} />
+                  <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           }
         />
+
+        {celebrating && (
+          <Card style={{ borderColor: theme.success, backgroundColor: `${theme.success}1e`, flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Ionicons name="sparkles" size={18} color={theme.success} />
+            <Text style={{ color: theme.success, fontWeight: "800", fontSize: 13.5, flex: 1 }}>
+              Session logged! Keep your momentum rolling.
+            </Text>
+          </Card>
+        )}
 
         <SegmentedControl
           value={mode}

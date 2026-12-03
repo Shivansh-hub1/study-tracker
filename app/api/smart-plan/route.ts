@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, featureOn } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { cacheGet, cacheSet, bustUser } from "@/lib/api-cache";
 import { parseOffset } from "@/lib/utils";
-import { DSA_TOPICS } from "@/lib/dsa";
-import { WEBDEV_TOPICS } from "@/lib/webdev";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -41,38 +39,7 @@ export async function GET(req: NextRequest) {
 
   const plan: Array<{ icon: string; title: string; sub: string; href: string }> = [];
 
-  // 1) Revision queue (DSA + WebDev): done 3+ days ago AND (never revised or revised 7+ days ago)
-  const [dsaRows, webRows] = await Promise.all([
-    db.all("SELECT topic_key, status, updated_at, revised_at FROM dsa_progress WHERE user_id = ?", user.id),
-    db.all("SELECT topic_key, status, updated_at, revised_at FROM web_progress WHERE user_id = ?", user.id),
-  ]);
-  const dueOf = (rows: any[], topics: any[], label: string) => {
-    const map = new Map<string, any>();
-    for (const r of rows as any[]) map.set(r.topic_key, r);
-    const due: string[] = [];
-    for (const t of topics) {
-      const r = map.get(t.key);
-      if (!r || r.status !== "done") continue;
-      const doneAt = r.updated_at ? new Date(r.updated_at).getTime() : nowMs;
-      const revAt = r.revised_at ? new Date(r.revised_at).getTime() : 0;
-      const daysAgo = Math.floor((nowMs - doneAt) / DAY);
-      const revDays = revAt ? Math.floor((nowMs - revAt) / DAY) : -1;
-      if (daysAgo >= 3 && (revDays === -1 || revDays >= 7)) due.push(t.title);
-    }
-    if (due.length) {
-      plan.push({
-        icon: "repeat",
-        title: `Revise ${due.length} due ${label} topic${due.length > 1 ? "s" : ""}`,
-        sub: due.slice(0, 2).join(" · ") + (due.length > 2 ? ` +${due.length - 2} more` : ""),
-        href: "/revision",
-      });
-    }
-  };
-  dueOf(dsaRows, DSA_TOPICS, "DSA");
-  dueOf(webRows, WEBDEV_TOPICS, "WebDev");
-
-
-  // 3) Weakest subject nudge (least minutes in the last 7 days among subjects with a target)
+  // 1) Weakest subject nudge (least minutes in the last 7 days among subjects with a target)
   const weekAgo = new Date(nowLocal.getTime() - 7 * DAY).toISOString();
   const subjRows = (await db.all(
     `SELECT s.id, s.name, s.target_minutes, COALESCE(SUM(CASE WHEN se.started_at >= ? THEN se.duration_sec ELSE 0 END), 0) as week_sec
