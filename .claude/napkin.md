@@ -19,6 +19,8 @@
    Do instead: use `git ls-files` for source discovery and double-quote route-group paths like `"app\(app)"`.
 2. **[2026-11-30] Windows requires `npx.cmd` and `npx` daemons can orphan child `node.exe` listeners on cancel**
    Do instead: invoke `npx.cmd` for npm binaries, and run background Next.js servers via `node node_modules/next/dist/bin/next ...` on a dedicated port so `manage_task kill` terminates the real process cleanly.
+3. **[2026-12-06] PowerShell 5.1 does not fail on nonzero child exit codes with `;`, and Node 24 lacks native `better-sqlite3` prebuilds**
+   Do instead: check `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` between `;`-chained checks, and use `@libsql/client` (`file:...`) for local SQLite QA scripts.
 
 ## Domain Behavior Guardrails
 1. **[2026-11-30] UI appearance preferences live in `localStorage` + `Providers.tsx` + pre-paint `app/layout.tsx` script, not `/api/settings`**
@@ -33,6 +35,8 @@
    Do instead: bump `CACHE_NAME` on release changes and serve HTML navigations `networkFirst` with offline cache fallback.
 6. **[2026-12-02] `computeStats().byType` returns `Array<{ type: string; minutes: number }>`, not a flat dictionary**
    Do instead: map `byType` by `.type` (e.g. `new Map(...)`) rather than indexing `byType[modeKey]`.
+7. **[2026-12-06] Offset-shifted `Date` values (`Date.now() + offsetMin * 60000`) break when calling `.getDate()`/`.setDate()`, and `deleteUserCascade` misses new tables**
+   Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and update `deleteUserCascade` whenever adding a SQL user table.
 
 ## User Directives
 1. **[2026-11-30] Follow Ponytail simplicity and preserve compatibility across all 22 themes**

@@ -11,10 +11,10 @@ export const runtime = "edge";
 // Combined dashboard payload: 1 server call instead of 5, 1 auth check,
 // all reads in parallel. Same shapes as the individual endpoints.
 function pad(n: number) { return String(n).padStart(2, "0"); }
-function dateKey(d: Date) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function dateKey(d: Date) { return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
 function mondayKey(nowLocal: Date) {
   const d = new Date(nowLocal);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return dateKey(d);
 }
 

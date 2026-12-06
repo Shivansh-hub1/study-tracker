@@ -3,12 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   User, Save, Palette, Check, FileJson, FileSpreadsheet,
-  LogOut, Smile, Lock, Bell, Timer, Database, Volume2,
+  LogOut, Smile, Lock, Bell, Timer, Database, Volume2, Shield, Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFetch, api, bustCache } from "@/lib/client";
-import { Spinner } from "@/components/ui";
+import { Spinner, Modal } from "@/components/ui";
 import { NAV_STYLES, THEMES, usePrefs, useTheme, useToast } from "@/components/Providers";
 import { isSoundEnabled, playSound, setSoundEnabled, soundEngine } from "@/lib/sounds";
 
@@ -140,11 +140,11 @@ export default function SettingsPage() {
   };
 
   const { data: shopData } = useFetch("/api/shop");
+  const { data: dpdpData, reload: reloadDpdp } = useFetch("/api/dpdp");
   const ownedThemes = new Set((shopData?.items || []).filter((i: any) => i.key.startsWith("theme_") && i.owned).map((i: any) => i.key.replace("theme_", "")));
   const ownedAvatars = (shopData?.items || []).filter((i: any) => i.key.startsWith("avatar_") && i.owned);
   const ownedTitles = (shopData?.items || []).filter((i: any) => i.key.startsWith("title_") && i.owned);
   const ownedPets = (shopData?.items || []).filter((i: any) => i.key.startsWith("pet_") && i.owned);
-  const ownedExport = (shopData?.items || []).some((i: any) => i.key === "unlock_export" && i.owned);
 
   const [avatar, setAvatar] = useState("");
   const [title, setTitle] = useState("");
@@ -155,6 +155,23 @@ export default function SettingsPage() {
   const [newPw, setNewPw] = useState("");
   const [newPw2, setNewPw2] = useState("");
   const [acctBusy, setAcctBusy] = useState(false);
+
+  // DPDP Rights & Consent state
+  const [nomName, setNomName] = useState("");
+  const [nomEmail, setNomEmail] = useState("");
+  const [grvCat, setGrvCat] = useState("general");
+  const [grvSubj, setGrvSubj] = useState("");
+  const [grvDetails, setGrvDetails] = useState("");
+  const [dpdpBusy, setDpdpBusy] = useState(false);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseText, setEraseText] = useState("");
+
+  useEffect(() => {
+    if (dpdpData?.nominee) {
+      setNomName(dpdpData.nominee.nominee_name || "");
+      setNomEmail(dpdpData.nominee.nominee_email || "");
+    }
+  }, [dpdpData]);
 
   const [soundOn, setSoundOn] = useState(true);
   useEffect(() => {
@@ -465,6 +482,58 @@ export default function SettingsPage() {
     toast("Signed out. See you soon!", "success");
     router.push("/login");
     router.refresh();
+  };
+
+  const patchDpdp = async (payload: any, msg: string) => {
+    setDpdpBusy(true);
+    try {
+      await api("/api/dpdp", { method: "PATCH", body: JSON.stringify(payload) });
+      playSound("success");
+      toast(msg, "success");
+      reloadDpdp();
+    } catch (e: any) {
+      playSound("error");
+      toast(e.message || "Update failed", "error");
+    } finally {
+      setDpdpBusy(false);
+    }
+  };
+
+  const submitGrievance = async () => {
+    setDpdpBusy(true);
+    try {
+      const res: any = await api("/api/dpdp", {
+        method: "POST",
+        body: JSON.stringify({ category: grvCat, subject: grvSubj, details: grvDetails }),
+      });
+      playSound("success");
+      toast(`Grievance logged (${res?.grievance?.reference_code || "saved"})`, "success");
+      setGrvSubj("");
+      setGrvDetails("");
+      reloadDpdp();
+    } catch (e: any) {
+      playSound("error");
+      toast(e.message || "Could not submit grievance", "error");
+    } finally {
+      setDpdpBusy(false);
+    }
+  };
+
+  const eraseAccount = async () => {
+    setDpdpBusy(true);
+    try {
+      await api("/api/account", { method: "DELETE", body: JSON.stringify({ confirm: eraseText.trim() }) });
+      playSound("whoosh");
+      toast("Your account and personal data have been erased.", "success");
+      setEraseOpen(false);
+      router.push("/login");
+      router.refresh();
+    } catch (e: any) {
+      playSound("error");
+      toast(e.message || "Erasure failed", "error");
+    } finally {
+      setDpdpBusy(false);
+    }
   };
 
   return (
@@ -1067,16 +1136,8 @@ export default function SettingsPage() {
                   Everything is stored in your SQLite database. Export it any time — sessions as a spreadsheet-friendly CSV, or the full account (subjects, sessions, goals, timetables) as JSON.
                 </p>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  {ownedExport ? (
-                    <>
-                      <a className="btn" href="/api/export?format=csv"><FileSpreadsheet size={15} /> Sessions CSV</a>
-                      <a className="btn" href="/api/export?format=json"><FileJson size={15} /> Full JSON export</a>
-                    </>
-                  ) : (
-                    <button type="button" className="btn" onClick={() => { playSound("error"); toast("Data Export is a Shop unlock — grab it in the XP Shop for 175 XP", "error"); }}>
-                      <Lock size={15} /> Unlock in the XP Shop
-                    </button>
-                  )}
+                  <a className="btn" href="/api/export?format=csv"><FileSpreadsheet size={15} /> Sessions CSV</a>
+                  <a className="btn" href="/api/export?format=json"><FileJson size={15} /> Full JSON export</a>
                 </div>
 
                 <hr className="divider" />
@@ -1096,6 +1157,112 @@ export default function SettingsPage() {
                 </button>
               </div>
             </div>
+
+            {/* DPDP Act 2023 & Rules 2025 Privacy Center */}
+            <div id="dpdp" className="card" style={{ marginTop: 18 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+                <h2 style={{ fontSize: 15, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                  <Shield size={16} /> DPDP Privacy, Consent &amp; Data Principal Rights
+                </h2>
+                <Link href="/privacy" target="_blank" style={{ fontSize: 12.5, color: "var(--accent)", fontWeight: 600 }}>
+                  Standalone Notice v{dpdpData?.dpdpVersion || "2025.1"} →
+                </Link>
+              </div>
+              <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 14, lineHeight: 1.6 }}>
+                Manage your consents, designate a nominee, raise privacy grievances, or erase your account permanently under India&apos;s DPDP Act &amp; Rules 2025.
+              </p>
+
+              <div className="grid grid-2" style={{ gap: 16, alignItems: "start" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <SwitchRow
+                    title="Study reminder &amp; digest emails"
+                    desc="Opt in or withdraw consent for daily streak &amp; weekly emails anytime."
+                    checked={!(dpdpData?.consent?.emails_opt_out)}
+                    disabled={dpdpBusy}
+                    onChange={(on) => patchDpdp({ emails_opt_out: !on }, on ? "Email notifications enabled" : "Email consent withdrawn")}
+                  />
+                  <SwitchRow
+                    title="Public profile handle visibility"
+                    desc="Allow your /u/handle profile page to be viewed publicly."
+                    checked={dpdpData?.consent?.public_profile !== false}
+                    disabled={dpdpBusy}
+                    onChange={(on) => patchDpdp({ public_profile: on }, on ? "Public profile visible" : "Public profile hidden")}
+                  />
+                  {(dpdpData?.consent?.push_subscriptions || 0) > 0 && (
+                    <button type="button" className="btn btn-sm" disabled={dpdpBusy} onClick={() => patchDpdp({ withdraw_push: true }, "Push subscriptions withdrawn")}>
+                      Withdraw all Web Push devices ({dpdpData.consent.push_subscriptions})
+                    </button>
+                  )}
+
+                  <div style={{ marginTop: 6, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>Right to Nominate (DPDP Sec. 14)</div>
+                    <div className="grid grid-2" style={{ gap: 8 }}>
+                      <input className="input" value={nomName} onChange={(e) => setNomName(e.target.value)} placeholder="Nominee full name" />
+                      <input className="input" type="email" value={nomEmail} onChange={(e) => setNomEmail(e.target.value)} placeholder="Nominee email (optional)" />
+                    </div>
+                    <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} disabled={dpdpBusy} onClick={() => patchDpdp({ nominee_name: nomName, nominee_email: nomEmail }, "Nominee updated")}>
+                      <Save size={13} /> Save Nominee
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>Grievance Redressal (DPDP Sec. 13)</div>
+                  <select className="select" value={grvCat} onChange={(e) => setGrvCat(e.target.value)}>
+                    <option value="general">General privacy question</option>
+                    <option value="correction">Data correction / completion</option>
+                    <option value="consent">Consent withdrawal issue</option>
+                    <option value="erasure">Erasure request</option>
+                    <option value="breach">Report suspected security/breach issue</option>
+                  </select>
+                  <input className="input" value={grvSubj} onChange={(e) => setGrvSubj(e.target.value)} placeholder="Brief subject" />
+                  <textarea className="input" style={{ minHeight: 72, resize: "vertical" }} value={grvDetails} onChange={(e) => setGrvDetails(e.target.value)} placeholder="Describe your grievance or correction request..." />
+                  <button type="button" className="btn btn-primary btn-sm" disabled={dpdpBusy || !grvSubj.trim() || !grvDetails.trim()} onClick={submitGrievance}>
+                    Submit Grievance
+                  </button>
+
+                  {(dpdpData?.grievances || []).length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 150, overflowY: "auto", marginTop: 4 }}>
+                      {(dpdpData.grievances || []).map((g: any) => (
+                        <div key={g.id} style={{ padding: "8px 10px", borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)", fontSize: 12 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                            <strong>{g.reference_code} · {g.subject}</strong>
+                            <span className="badge" style={{ fontSize: 10.5 }}>{g.status}</span>
+                          </div>
+                          {g.resolution_note ? <div style={{ color: "var(--muted)", marginTop: 3 }}>Reply: {g.resolution_note}</div> : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <hr className="divider" />
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                  <strong style={{ color: "var(--danger)" }}>Right to Erasure (Sec. 12):</strong> Permanently delete your account, study sessions, subjects, roadmaps, and expenses.
+                </div>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => { setEraseText(""); setEraseOpen(true); }}>
+                  <Trash2 size={14} /> Erase Account &amp; Data
+                </button>
+              </div>
+            </div>
+
+            <Modal open={eraseOpen} onClose={() => setEraseOpen(false)} title="Permanently erase your account?">
+              <p style={{ fontSize: 13.5, color: "var(--muted)", lineHeight: 1.6 }}>
+                This immediately erases your account, study logs, subjects, timetables, goals, habits, expenses, and consent records. Export a backup first if needed.
+              </p>
+              <div className="field">
+                <label className="label">Type DELETE to confirm</label>
+                <input className="input" value={eraseText} onChange={(e) => setEraseText(e.target.value)} placeholder="DELETE" />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setEraseOpen(false)}>Cancel</button>
+                <button type="button" className="btn btn-danger" disabled={dpdpBusy || eraseText.trim().toUpperCase() !== "DELETE"} onClick={eraseAccount}>
+                  <Trash2 size={14} /> Confirm Permanent Erasure
+                </button>
+              </div>
+            </Modal>
           </div>
         </div>
       </div>

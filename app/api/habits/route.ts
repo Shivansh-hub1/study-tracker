@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
 function pad(n: number) { return String(n).padStart(2, "0"); }
-function dateKey(d: Date) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function dateKey(d: Date) { return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
 
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     let streak = 0;
     for (let i = 0; i < 365; i++) {
       const d = new Date(nowLocal);
-      d.setDate(d.getDate() - i);
+      d.setUTCDate(d.getUTCDate() - i);
       if (set.has(dateKey(d))) streak++;
       else if (i === 0) continue;
       else break;
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     const last7: boolean[] = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(nowLocal);
-      d.setDate(d.getDate() - i);
+      d.setUTCDate(d.getUTCDate() - i);
       last7.push(set.has(dateKey(d)));
     }
     return { ...h, streak, doneToday: set.has(todayK), last7, total: set.size };
@@ -75,7 +75,8 @@ export async function PATCH(req: NextRequest) {
   bustUser(user.id);
   const { id, day } = await req.json().catch(() => ({}));
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-  const k = /^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) ? String(day) : dateKey(new Date());
+  const offsetMin = parseOffset(new URL(req.url).searchParams.get("offset"));
+  const k = /^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) ? String(day) : dateKey(new Date(Date.now() + offsetMin * 60000));
   const db = await getDb();
   const own = await db.get("SELECT id FROM habits WHERE id = ? AND user_id = ?", Number(id), user.id);
   if (!own) return NextResponse.json({ error: "Invalid habit" }, { status: 400 });

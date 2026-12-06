@@ -6,7 +6,7 @@ import { sendPushToUser } from "@/lib/push";
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
-const CATS = ["announcement", "reminder", "update", "alert"] as const;
+const CATS = ["announcement", "reminder", "update", "alert", "breach"] as const;
 
 export async function GET() {
   const admin = await getAdminUser();

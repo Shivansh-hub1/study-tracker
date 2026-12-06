@@ -73,7 +73,7 @@ export function computeStats(
   // streak (consecutive days with study time or freeze; today not required to be finished)
   let streak = 0;
   for (let i = 0; i < 2000; i++) {
-    const d = new Date(nowLocal); d.setDate(d.getDate() - i);
+    const d = new Date(nowLocal); d.setUTCDate(d.getUTCDate() - i);
     const k = dateKey(d);
     const has = (days[k] && days[k].minutes > 0) || frozen.has(k);
     if (has) streak++;
@@ -85,8 +85,8 @@ export function computeStats(
   const weekly: Array<{ week: string; minutes: number; sessions: number }> = [];
   const weekWindows: Array<{ start: Date; end: Date; idx: number }> = [];
   for (let w = 11; w >= 0; w--) {
-    const start = new Date(weekStart); start.setDate(start.getDate() - w * 7);
-    const end = new Date(start); end.setDate(end.getDate() + 7);
+    const start = new Date(weekStart); start.setUTCDate(start.getUTCDate() - w * 7);
+    const end = new Date(start); end.setUTCDate(end.getUTCDate() + 7);
     let m = 0, c = 0;
     for (const se of sessions) {
       const local = toLocal(se.started_at);
@@ -106,7 +106,7 @@ export function computeStats(
   // daily series last 30 days (chronological)
   const daily: Array<{ date: string; minutes: number; sessions: number }> = [];
   for (let i = 29; i >= 0; i--) {
-    const d = new Date(nowLocal); d.setDate(d.getDate() - i);
+    const d = new Date(nowLocal); d.setUTCDate(d.getUTCDate() - i);
     const k = dateKey(d);
     daily.push({ date: k, minutes: Math.round(days[k]?.minutes || 0), sessions: days[k]?.sessions || 0 });
   }
@@ -114,7 +114,7 @@ export function computeStats(
   // heatmap last 140 days (chronological)
   const heat: Array<{ date: string; minutes: number; sessions: number; frozen: boolean }> = [];
   for (let i = 139; i >= 0; i--) {
-    const d = new Date(nowLocal); d.setDate(d.getDate() - i);
+    const d = new Date(nowLocal); d.setUTCDate(d.getUTCDate() - i);
     const k = dateKey(d);
     heat.push({
       date: k,

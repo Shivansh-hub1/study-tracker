@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
     return failRedirect("network_error", nextDest);
   }
 
-  if (!profile.email) {
+  if (!profile.email || profile.email_verified === false) {
     return failRedirect("no_email", nextDest);
   }
 

@@ -92,18 +92,23 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile) {
   const now = new Date().toISOString();
 
   const res = await db.run(
-    "INSERT INTO users (name, email, password_hash, role, pfp, created_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO users (name, email, password_hash, role, pfp, consent_version, consent_given_at, created_at, last_active_at) VALUES (?, ?, ?, ?, ?, '2025.1', ?, ?, ?)",
     displayName,
     em,
     randomPwHash,
     "user",
     profile.picture || null,
     now,
+    now,
     now
   );
 
   const newUserId = res.lastInsertRowid;
   await ensureSettings(db, newUserId);
+  await db.run(
+    "INSERT INTO dpdp_consent_logs (user_id, action, scope, detail, created_at) VALUES (?,?,?,?,?)",
+    newUserId, "granted", "account", "Google OAuth signup consent (notice v2025.1)", now
+  ).catch(() => {});
 
   try {
     await sendWelcome(em, displayName);

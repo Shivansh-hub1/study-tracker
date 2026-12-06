@@ -16,24 +16,11 @@ async function getProfileData(rawIdentifier: string) {
   if (!raw) return null;
 
   const db = await getDb();
-  let user = (await db.get(
-    "SELECT id, name, username, pfp, created_at FROM users WHERE LOWER(username) = ? LIMIT 1",
+  // DPDP consent check: public profile only renders when the user explicitly opted into a username handle and public_profile=1.
+  const user = (await db.get(
+    "SELECT id, name, username, pfp, created_at FROM users WHERE LOWER(username) = ? AND username IS NOT NULL AND username != '' AND COALESCE(public_profile, 1) = 1 LIMIT 1",
     raw
   )) as any;
-
-  if (!user && /^\d+$/.test(raw)) {
-    user = (await db.get(
-      "SELECT id, name, username, pfp, created_at FROM users WHERE id = ? LIMIT 1",
-      parseInt(raw, 10)
-    )) as any;
-  }
-
-  if (!user) {
-    user = (await db.get(
-      "SELECT id, name, username, pfp, created_at FROM users WHERE LOWER(name) = ? LIMIT 1",
-      raw
-    )) as any;
-  }
 
   if (!user) return null;
 

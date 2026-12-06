@@ -16,11 +16,20 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const existing = (await db.get("SELECT * FROM sessions WHERE id = ? AND user_id = ?", id, user.id)) as any;
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
-  const dur = body.duration_sec != null ? Math.max(1, Math.round(Number(body.duration_sec) || 0)) : existing.duration_sec;
+  let dur = existing.duration_sec;
+  if (body.duration_sec !== undefined) {
+    const rawDur = Number(body.duration_sec);
+    if (!Number.isFinite(rawDur) || rawDur <= 0 || Math.round(rawDur) < 1) {
+      return NextResponse.json({ error: "duration_sec must be positive" }, { status: 400 });
+    }
+    dur = Math.round(rawDur);
+  }
   if (dur > 86400) return NextResponse.json({ error: "duration_sec too long — max 24h per session" }, { status: 400 });
   const started = body.started_at ? new Date(body.started_at) : new Date(existing.started_at);
   const ended = body.ended_at ? new Date(body.ended_at) : new Date(started.getTime() + dur * 1000);
-  if (isNaN(started.getTime()) || isNaN(ended.getTime())) return NextResponse.json({ error: "Invalid dates" }, { status: 400 });
+  if (isNaN(started.getTime()) || isNaN(ended.getTime()) || ended.getTime() < started.getTime()) {
+    return NextResponse.json({ error: "Invalid dates" }, { status: 400 });
+  }
   let subjectId = body.subject_id !== undefined ? body.subject_id : existing.subject_id;
   if (subjectId) {
     const ok = await db.get("SELECT id FROM subjects WHERE id = ? AND user_id = ?", Number(subjectId), user.id);

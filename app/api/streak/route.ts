@@ -71,13 +71,15 @@ export async function POST(req: NextRequest) {
   ]);
   const stock = await weekGrant(db, user.id, mondayKey(nowLocal), s);
   if (body.action === "unfreeze") {
-    const f = f0;
-    if (!f) return NextResponse.json({ error: "Today isn't frozen" }, { status: 400 });
-    await db.run("DELETE FROM freeze_days WHERE user_id = ? AND day = ?", user.id, todayK);
+    const del = await db.run("DELETE FROM freeze_days WHERE user_id = ? AND day = ?", user.id, todayK);
+    if (!del.changes) return NextResponse.json({ error: "Today isn't frozen" }, { status: 400 });
     const cap = await getFreezeCap(db, user.id);
-    const back = Math.min(cap, stock + 1);
-    await db.run("UPDATE settings SET freeze_stock = ? WHERE user_id = ?", back, user.id);
-    return NextResponse.json({ ok: true, stock: back, frozenToday: false });
+    await db.run(
+      "UPDATE settings SET freeze_stock = MIN(?, freeze_stock + 1) WHERE user_id = ?",
+      cap, user.id
+    );
+    const updated = (await db.get("SELECT freeze_stock FROM settings WHERE user_id = ?", user.id)) as any;
+    return NextResponse.json({ ok: true, stock: Number(updated?.freeze_stock ?? 0), frozenToday: false });
   }
   if (stock <= 0) return NextResponse.json({ error: "No freezes left — you earn one every Monday" }, { status: 400 });
   const f = f0;
@@ -92,7 +94,13 @@ export async function POST(req: NextRequest) {
     user.id, startUTC, endUTC
   )) as any;
   if ((c?.c ?? 0) > 0) return NextResponse.json({ error: "You already studied today — no freeze needed" }, { status: 400 });
-  await db.run("INSERT OR IGNORE INTO freeze_days (user_id, day) VALUES (?, ?)", user.id, todayK);
-  await db.run("UPDATE settings SET freeze_stock = ? WHERE user_id = ?", stock - 1, user.id);
-  return NextResponse.json({ ok: true, stock: stock - 1, frozenToday: true });
+  const ins = await db.run("INSERT OR IGNORE INTO freeze_days (user_id, day) VALUES (?, ?)", user.id, todayK);
+  if (!ins.changes) return NextResponse.json({ error: "Today is already frozen" }, { status: 409 });
+  const upd = await db.run("UPDATE settings SET freeze_stock = freeze_stock - 1 WHERE user_id = ? AND freeze_stock > 0", user.id);
+  if (!upd.changes) {
+    await db.run("DELETE FROM freeze_days WHERE user_id = ? AND day = ?", user.id, todayK);
+    return NextResponse.json({ error: "No freezes left — you earn one every Monday" }, { status: 409 });
+  }
+  const finalRow = (await db.get("SELECT freeze_stock FROM settings WHERE user_id = ?", user.id)) as any;
+  return NextResponse.json({ ok: true, stock: Number(finalRow?.freeze_stock ?? 0), frozenToday: true });
 }

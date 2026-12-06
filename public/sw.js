@@ -11,12 +11,12 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
   });
   // Do not register any fetch listener on legacy domain so requests hit Vercel 308 redirect directly
 } else {
-  const CACHE_NAME = "focusflow-v8";
+  const CACHE_NAME = "focusflow-v9";
   const STATIC_ASSETS = [
     "/",
     "/dsa",
     "/webdev",
-    "/revision",
+    "/expenses",
     "/progress",
     "/achievements",
     "/timer",
@@ -28,7 +28,10 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     "/opengraph-image",
   ];
 
-  const AUTH_PAGES = ["/login", "/signup", "/forgot", "/reset", "/dashboard"];
+  const AUTH_PAGES = [
+    "/login", "/signup", "/forgot", "/reset",
+    "/dashboard", "/expenses", "/settings", "/sessions", "/subjects", "/shop", "/admin", "/room",
+  ];
 
   self.addEventListener("install", (event) => {
     event.waitUntil(

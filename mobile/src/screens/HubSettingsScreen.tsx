@@ -132,9 +132,20 @@ export function SettingsScreen() {
   const [budgetDraft, setBudgetDraft] = useState(String(uiPrefs.monthlyBudget || 5000));
   const [pfpBusy, setPfpBusy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dpdp, setDpdp] = useState<any>(null);
+  const [nomName, setNomName] = useState("");
+  const [nomEmail, setNomEmail] = useState("");
+  const [grvSubj, setGrvSubj] = useState("");
+  const [grvDetails, setGrvDetails] = useState("");
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseConfirm, setEraseConfirm] = useState("");
 
   useFocusEffect(useCallback(() => {
-    Promise.all([api("/api/settings"), api("/api/shop").catch(() => ({ items: [] }))]).then(([r, sh]) => {
+    Promise.all([
+      api("/api/settings"),
+      api("/api/shop").catch(() => ({ items: [] })),
+      api("/api/dpdp").catch(() => null),
+    ]).then(([r, sh, d]) => {
       const s = r.settings;
       if (s) {
         setDailyTarget(String(s.daily_target_min ?? 120));
@@ -152,6 +163,11 @@ export function SettingsScreen() {
         }
       }
       setOwnedItems((sh.items || []).filter((i: any) => i.owned));
+      if (d) {
+        setDpdp(d);
+        setNomName(d.nominee?.nominee_name || "");
+        setNomEmail(d.nominee?.nominee_email || "");
+      }
     }).catch(() => {});
   }, []));
 
@@ -269,6 +285,53 @@ export function SettingsScreen() {
       Alert.alert("Error", e?.message || "Could not remove photo");
     } finally {
       setPfpBusy(false);
+    }
+  };
+
+  const patchDpdp = async (payload: any, msg: string) => {
+    setBusy(true);
+    try {
+      await api("/api/dpdp", { method: "PATCH", body: JSON.stringify(payload) });
+      const d = await api("/api/dpdp").catch(() => null);
+      if (d) setDpdp(d);
+      Alert.alert("Updated", msg);
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Failed to update DPDP preference");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitGrievance = async () => {
+    setBusy(true);
+    try {
+      const res = await api<{ grievance?: any }>("/api/dpdp", {
+        method: "POST",
+        body: JSON.stringify({ category: "general", subject: grvSubj, details: grvDetails }),
+      });
+      setGrvSubj("");
+      setGrvDetails("");
+      const d = await api("/api/dpdp").catch(() => null);
+      if (d) setDpdp(d);
+      Alert.alert("Submitted", `Reference ${res?.grievance?.reference_code || "logged"} saved.`);
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not submit grievance");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const eraseAccount = async () => {
+    setBusy(true);
+    try {
+      await api("/api/account", { method: "DELETE", body: JSON.stringify({ confirm: eraseConfirm.trim() }) });
+      setEraseOpen(false);
+      await logout();
+      Alert.alert("Erased", "Your account and all personal data have been permanently deleted.");
+    } catch (e: any) {
+      Alert.alert("Erasure failed", e?.message || "Could not delete account");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -686,7 +749,7 @@ export function SettingsScreen() {
           <Card>
             <SectionTitle title="Data Export & Public Profile" />
             <Text style={{ color: theme.muted, fontSize: 12.5, marginBottom: 10 }}>
-              Export study logs or share your FocusFlow profile link (requires Data Export unlock for CSV/JSON).
+              Free DPDP data portability: export your complete study &amp; expense history or share your public handle.
             </Text>
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               <Btn label="Export CSV" variant="tonal" busy={busy} onPress={() => exportStudyData("csv")} style={{ flex: 1 }} />
@@ -702,6 +765,72 @@ export function SettingsScreen() {
               />
             ) : null}
           </Card>
+
+          <Card>
+            <SectionTitle title="DPDP Privacy & Rights" right={<BadgePill label={`v${dpdp?.dpdpVersion || "2025.1"}`} tone="accent" />} />
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8 }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13.5 }}>Study Reminder Emails</Text>
+                <Text style={{ color: theme.muted, fontSize: 11.5 }}>Withdraw email consent anytime</Text>
+              </View>
+              <Switch
+                value={!(dpdp?.consent?.emails_opt_out)}
+                onValueChange={(on) => patchDpdp({ emails_opt_out: !on }, on ? "Email alerts enabled." : "Email consent withdrawn.")}
+                trackColor={{ false: theme.border, true: theme.accent }}
+              />
+            </View>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8 }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13.5 }}>Public Profile Visibility</Text>
+                <Text style={{ color: theme.muted, fontSize: 11.5 }}>Allow public access to /u/handle</Text>
+              </View>
+              <Switch
+                value={dpdp?.consent?.public_profile !== false}
+                onValueChange={(on) => patchDpdp({ public_profile: on }, on ? "Public profile visible." : "Public profile hidden.")}
+                trackColor={{ false: theme.border, true: theme.accent }}
+              />
+            </View>
+            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700", marginTop: 8, marginBottom: 4 }}>NOMINEE (DPDP SEC. 14)</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+              <TextInput value={nomName} onChangeText={setNomName} placeholder="Nominee name" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
+              <TextInput value={nomEmail} onChangeText={setNomEmail} placeholder="Nominee email" autoCapitalize="none" keyboardType="email-address" placeholderTextColor={theme.muted} style={[inputStyle, { flex: 1 }]} />
+            </View>
+            <Btn label="Save Nominee" variant="tonal" busy={busy} onPress={() => patchDpdp({ nominee_name: nomName, nominee_email: nomEmail }, "Nominee saved.")} />
+
+            <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700", marginTop: 12, marginBottom: 4 }}>GRIEVANCE REDRESSAL (SEC. 13)</Text>
+            <TextInput value={grvSubj} onChangeText={setGrvSubj} placeholder="Subject (e.g. Data correction)" placeholderTextColor={theme.muted} style={[inputStyle, { marginBottom: 8 }]} />
+            <TextInput value={grvDetails} onChangeText={setGrvDetails} placeholder="Describe your grievance..." multiline placeholderTextColor={theme.muted} style={[inputStyle, { minHeight: 68, textAlignVertical: "top", marginBottom: 8 }]} />
+            <Btn label="Submit Grievance" variant="default" busy={busy} disabled={!grvSubj.trim() || !grvDetails.trim()} onPress={submitGrievance} />
+
+            <Btn
+              label="Erase Account & All Data"
+              variant="danger"
+              icon={<Ionicons name="trash-outline" size={16} color="#fff" />}
+              style={{ marginTop: 12 }}
+              onPress={() => { setEraseConfirm(""); setEraseOpen(true); }}
+            />
+          </Card>
+
+          <BottomSheetModal visible={eraseOpen} onClose={() => setEraseOpen(false)} title="Confirm Account Erasure">
+            <Text style={{ color: theme.muted, fontSize: 13, lineHeight: 19 }}>
+              This permanently deletes your FocusFlow account, sessions, subjects, roadmaps, expenses, and consent history. Type DELETE to confirm.
+            </Text>
+            <TextInput
+              value={eraseConfirm}
+              onChangeText={setEraseConfirm}
+              autoCapitalize="characters"
+              placeholder="Type DELETE"
+              placeholderTextColor={theme.muted}
+              style={inputStyle}
+            />
+            <Btn
+              label="Delete Everything Permanently"
+              variant="danger"
+              busy={busy}
+              disabled={eraseConfirm.trim().toUpperCase() !== "DELETE"}
+              onPress={eraseAccount}
+            />
+          </BottomSheetModal>
 
           <Card>
             <SectionTitle title="App Preferences" />

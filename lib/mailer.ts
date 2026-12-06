@@ -117,7 +117,7 @@ function layout(opts: {
   </td></tr>
   <tr><td style="padding:18px 8px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">
     Sent by FocusFlow · <a href="${siteUrl()}" style="color:#94a3b8;">your study tracker</a><br/>
-    Don't want daily emails? Just reply "stop".
+    Manage email consent anytime in <a href="${siteUrl()}/settings" style="color:#94a3b8;">Privacy & Settings</a> or reply &ldquo;stop&rdquo;.
   </td></tr>
 </table>
 </td></tr></table>
@@ -143,7 +143,8 @@ export function renderTemplate(
     topSubjectMin?: number;
   }
 ): { subject: string; html: string; text: string } {
-  const first = ctx.name.split(" ")[0] || "there";
+  const firstRaw = ctx.name.split(" ")[0] || "there";
+  const first = esc(firstRaw);
   const url = `${siteUrl()}/timer`;
 
   if (kind === "welcome") {
@@ -344,8 +345,8 @@ Don't want weekly emails? Just reply "stop".`;
         <tr>
           ${card(fmtMinutes(weekMin), "total focus")}
           ${card(String(ctx.sessions ?? 0), "sessions")}
-          ${card(ctx.bestDay ? `${ctx.bestDay}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.bestDayMin || 0)}</span>` : "—", "best day")}
-          ${card(ctx.topSubject ? `${ctx.topSubject}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.topSubjectMin || 0)}</span>` : "—", "top subject")}
+          ${card(ctx.bestDay ? `${esc(ctx.bestDay)}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.bestDayMin || 0)}</span>` : "—", "best day")}
+          ${card(ctx.topSubject ? `${esc(ctx.topSubject)}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.topSubjectMin || 0)}</span>` : "—", "top subject")}
         </tr>
       </table>
       <div style="text-align:center;font-size:13.5px;color:${prevMin === 0 ? "#64748b" : diffColor};font-weight:600;margin-bottom:14px;">${diffTxt}</div>

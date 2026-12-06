@@ -14,6 +14,8 @@ export default function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [dpdpConsent, setDpdpConsent] = useState(false);
+  const [emailConsent, setEmailConsent] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nextUrl, setNextUrl] = useState<string | null>(null);
@@ -40,12 +42,16 @@ export default function SignupPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!dpdpConsent) {
+      setErr("Please accept the standalone DPDP Privacy Notice to create an account.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     const res = await fetch("/api/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, dpdpConsent, emailConsent }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -91,7 +97,22 @@ export default function SignupPage() {
               <label className="label">Password</label>
               <input className="input" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" autoComplete="new-password" />
             </div>
-            <button className="btn btn-primary btn-lg btn-block" disabled={busy} style={{ marginTop: 6 }}>
+
+            <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface-2)", marginBottom: 12, fontSize: 12.5, lineHeight: 1.55, color: "var(--muted)" }}>
+              <div style={{ fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>DPDP Standalone Notice Summary</div>
+              We process your name, email, password hash, study sessions, and optional expense entries solely to run your study tracker (zero ad tracking, withdraw or erase anytime).{" "}
+              <Link href="/privacy" target="_blank" style={{ color: "var(--accent)", fontWeight: 600 }}>Read full Privacy Notice →</Link>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 8, color: "var(--text)", cursor: "pointer" }}>
+                <input type="checkbox" checked={dpdpConsent} onChange={(e) => setDpdpConsent(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>I agree to the processing of my personal data for the core study service (required).</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 6, color: "var(--muted)", cursor: "pointer" }}>
+                <input type="checkbox" checked={emailConsent} onChange={(e) => setEmailConsent(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>Optional: Send me daily streak warnings &amp; weekly study summary emails.</span>
+              </label>
+            </div>
+
+            <button className="btn btn-primary btn-lg btn-block" disabled={busy || !dpdpConsent} style={{ marginTop: 6 }}>
               {busy ? <span className="spinner" style={{ borderColor: "rgba(255,255,255,.3)", borderTopColor: "#fff" }} /> : <UserPlus size={17} />}
               Create account
             </button>

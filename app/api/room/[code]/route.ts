@@ -180,7 +180,7 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
       if (memberId && room.members[memberId]) {
         room.members[memberId].lastSeen = now;
         if (task !== undefined) room.members[memberId].task = String(task).slice(0, 100);
-        if (status) room.members[memberId].status = status;
+        if (status === "focus" || status === "break") room.members[memberId].status = status;
       }
       break;
     }

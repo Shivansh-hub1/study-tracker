@@ -12,6 +12,8 @@ export function AuthScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [dpdpConsent, setDpdpConsent] = useState(false);
+  const [emailConsent, setEmailConsent] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -20,12 +22,16 @@ export function AuthScreen() {
   const submit = async () => {
     setErr(null);
     setInfo(null);
+    if (mode === "signup" && !dpdpConsent) {
+      setErr("Please review and accept the DPDP Privacy Notice to create an account.");
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "login") {
         await login(email.trim(), password);
       } else if (mode === "signup") {
-        await signup(name.trim(), email.trim(), password);
+        await signup(name.trim(), email.trim(), password, { dpdpConsent, emailConsent });
       } else {
         await api("/api/auth/forgot", { method: "POST", body: JSON.stringify({ email: email.trim() }) });
         setInfo("If an account exists for that email, a password reset link has been sent.");
@@ -127,9 +133,27 @@ export function AuthScreen() {
               </View>
             )}
 
+            {mode === "signup" && (
+              <View style={{ backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 11, gap: 8 }}>
+                <Text style={{ color: theme.text, fontSize: 12.5, fontWeight: "700" }}>DPDP Privacy Notice (v2025.1)</Text>
+                <Text style={{ color: theme.muted, fontSize: 11.5, lineHeight: 17 }}>
+                  Your name, email, study sessions &amp; optional expenses are processed solely for FocusFlow tracking. Withdraw or erase anytime in Settings.
+                </Text>
+                <TouchableOpacity onPress={() => setDpdpConsent(!dpdpConsent)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Ionicons name={dpdpConsent ? "checkbox" : "square-outline"} size={20} color={dpdpConsent ? theme.accent : theme.muted} />
+                  <Text style={{ color: theme.text, fontSize: 12, flex: 1 }}>Accept Privacy Notice (required)</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setEmailConsent(!emailConsent)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Ionicons name={emailConsent ? "checkbox" : "square-outline"} size={20} color={emailConsent ? theme.accent : theme.muted} />
+                  <Text style={{ color: theme.muted, fontSize: 12, flex: 1 }}>Optional: daily streak &amp; weekly study emails</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             <Btn
               variant="primary"
               busy={busy}
+              disabled={mode === "signup" && !dpdpConsent}
               label={mode === "login" ? "Sign In" : mode === "signup" ? "Create Account" : "Send Reset Link"}
               onPress={submit}
             />

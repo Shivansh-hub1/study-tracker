@@ -17,7 +17,9 @@ export default function AdminPage() {
   const { toast } = useToast();
   const { data, loading, error, setData } = useFetch("/api/admin/users");
   const { data: notifData, reload: reloadNotifs } = useFetch("/api/admin/notifications");
+  const { data: grievData, reload: reloadGriev } = useFetch("/api/admin/grievances");
   const sentNotifs: any[] = notifData?.notifications || [];
+  const grievances: any[] = grievData?.grievances || [];
   const [nTitle, setNTitle] = useState("");
   const [nBody, setNBody] = useState("");
   const [nCat, setNCat] = useState("announcement");
@@ -180,6 +182,19 @@ export default function AdminPage() {
     }
   };
 
+  const updateGrievance = async (id: number, status: string, resolution_note: string) => {
+    try {
+      await api("/api/admin/grievances", {
+        method: "PATCH",
+        body: JSON.stringify({ id, status, resolution_note }),
+      });
+      toast(`Grievance updated to ${status}`, "success");
+      reloadGriev();
+    } catch (e: any) {
+      toast(e.message || "Update failed", "error");
+    }
+  };
+
   if (error) {
     return (
       <div className="card">
@@ -232,6 +247,7 @@ export default function AdminPage() {
                 <option value="reminder">Reminder</option>
                 <option value="update">Update</option>
                 <option value="alert">Alert</option>
+                <option value="breach">DPDP Breach Notice (Rule 7)</option>
               </select>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
@@ -260,6 +276,46 @@ export default function AdminPage() {
             ))}
           </div>
         </div>
+      </div>
+
+      <div className="card">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+          <h2 style={{ fontSize: 15, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+            <ShieldCheck size={17} style={{ color: "var(--accent)" }} /> DPDP Grievances Queue ({grievances.length})
+          </h2>
+        </div>
+        {grievances.length === 0 ? (
+          <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>No Data Principal grievances submitted.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {grievances.map((g: any) => (
+              <div key={g.id} style={{ padding: "10px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                    {g.reference_code} · {g.subject} <span className="badge" style={{ fontSize: 10.5 }}>{g.category}</span>
+                  </div>
+                  <span className="badge" style={{ fontSize: 11 }}>{g.status}</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{g.details}</div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                  From: {g.user_name || `User #${g.user_id}`} ({g.user_email || "—"}) · {timeAgo(g.created_at)}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                  {g.status !== "in_review" && (
+                    <button className="btn btn-sm" onClick={() => updateGrievance(g.id, "in_review", g.resolution_note || "Under DPDP officer review")}>
+                      Mark In Review
+                    </button>
+                  )}
+                  {g.status !== "resolved" && (
+                    <button className="btn btn-primary btn-sm" onClick={() => updateGrievance(g.id, "resolved", g.resolution_note || "Resolved under DPDP grievance process")}>
+                      Resolve
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card card-pad-0">

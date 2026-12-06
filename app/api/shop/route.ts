@@ -12,7 +12,6 @@ const SHOP_ITEMS = [
   { key: "deep_freeze", cat: "Utility", name: "Deep Freeze", desc: "Permanently raises your streak-freeze stock cap from 3 to 5.", icon: "🧊", cost: 450, repeatable: false },
   { key: "cryo", cat: "Utility", name: "Cryo Chamber", desc: "The ultimate freeze upgrade: raises your streak-freeze stock cap from 5 to 7 (stacks with Deep Freeze).", icon: "🌡️", cost: 900, repeatable: false },
   { key: "unlock_year", cat: "Unlocks", name: "Full-Year Heatmap", desc: "Unlocks the 53-week full-year heatmap on the Progress page (free view: last 20 weeks).", icon: "🗓️", cost: 350, repeatable: false },
-  { key: "unlock_export", cat: "Unlocks", name: "Data Export", desc: "Unlocks CSV and full-JSON data export in Settings.", icon: "📦", cost: 175, repeatable: false },
   { key: "theme_aurora", cat: "Themes", name: "Aurora Theme", desc: "Northern-lights premium color scheme for the whole app.", icon: "🌌", cost: 300, repeatable: false },
   { key: "theme_sunset", cat: "Themes", name: "Sunset Theme", desc: "Warm golden-dusk premium color scheme.", icon: "🌇", cost: 300, repeatable: false },
   { key: "theme_ocean", cat: "Themes", name: "Ocean Theme", desc: "Deep-sea blues and teals premium color scheme.", icon: "🌊", cost: 300, repeatable: false },
@@ -130,11 +129,49 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Not enough XP — you need ${def.cost - w.available} more` }, { status: 400 });
   }
 
-  await db.run("INSERT INTO xp_purchases (user_id, item, cost, created_at) VALUES (?,?,?,?)", user.id, def.key, def.cost, new Date().toISOString());
-  if (def.key === "freeze1") {
-    await db.run("UPDATE settings SET freeze_stock = freeze_stock + 1 WHERE user_id = ?", user.id);
+  const ins = await db.run(
+    "INSERT INTO xp_purchases (user_id, item, cost, created_at) VALUES (?,?,?,?)",
+    user.id, def.key, def.cost, new Date().toISOString()
+  );
+  const insertedId = ins.lastInsertRowid;
+
+  // Guard against concurrent double-spend or duplicate non-repeatable buy using deterministic row-order ownership
+  if (!def.repeatable) {
+    const first = (await db.get(
+      "SELECT MIN(id) as minId, COUNT(*) as c FROM xp_purchases WHERE user_id = ? AND item = ?",
+      user.id, def.key
+    )) as any;
+    if (Number(first?.c || 0) > 1 && Number(first?.minId || 0) !== Number(insertedId)) {
+      await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
+      return NextResponse.json({ error: "You already own this" }, { status: 409 });
+    }
   }
 
+  const wNow = await wallet(db, user.id);
+  const upToMe = (await db.get(
+    "SELECT COALESCE(SUM(cost),0) as c FROM xp_purchases WHERE user_id = ? AND id <= ?",
+    user.id, insertedId
+  )) as any;
+  if (Number(upToMe?.c || 0) > wNow.earned) {
+    await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
+    return NextResponse.json({ error: "Not enough XP for this purchase" }, { status: 409 });
+  }
   const after = await wallet(db, user.id);
+
+  if (def.key === "freeze1") {
+    const deep = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'deep_freeze'", user.id)) as any;
+    const cryo = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'cryo'", user.id)) as any;
+    const cap = cryo ? 7 : deep ? 5 : 3;
+    const inc = await db.run(
+      "UPDATE settings SET freeze_stock = freeze_stock + 1 WHERE user_id = ? AND freeze_stock < ?",
+      user.id, cap
+    );
+    if (!inc.changes) {
+      await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
+      return NextResponse.json({ error: `Freeze stock is full (${cap}/${cap})` }, { status: 409 });
+    }
+  }
+
+  bustUser(user.id);
   return NextResponse.json({ ok: true, xpAvailable: after.available, item: def.key });
 }

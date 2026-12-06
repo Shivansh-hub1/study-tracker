@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { getDb } from "@/lib/db";
-import { getSessionUser, bustAuthUser } from "@/lib/auth";
+import { getDb, deleteUserCascade } from "@/lib/db";
+import { getSessionUser, bustAuthUser, clearAuthCookie } from "@/lib/auth";
+import { bustUser } from "@/lib/api-cache";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -75,4 +76,29 @@ export async function PATCH(req: NextRequest) {
   await db.run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...vals);
   bustAuthUser(user.id);
   return NextResponse.json({ ok: true });
+}
+
+// Self-service Right to Erasure (DPDP Act 2023 Sec. 12 / Rules 2025 Rule 8)
+export async function DELETE(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json().catch(() => ({}));
+  if (String(body?.confirm || "").trim().toUpperCase() !== "DELETE") {
+    return NextResponse.json({ error: "Type DELETE to confirm permanent account erasure" }, { status: 400 });
+  }
+
+  const db = await getDb();
+  if (user.role === "admin") {
+    const admins = (await db.get("SELECT COUNT(*) as c FROM users WHERE role = 'admin'")) as any;
+    if (Number(admins?.c || 0) <= 1) {
+      return NextResponse.json({ error: "Promote another admin before erasing the sole admin account" }, { status: 400 });
+    }
+  }
+
+  await deleteUserCascade(db, user.id);
+  bustUser(user.id);
+  bustAuthUser(user.id);
+  clearAuthCookie();
+  return NextResponse.json({ ok: true, erased: true });
 }

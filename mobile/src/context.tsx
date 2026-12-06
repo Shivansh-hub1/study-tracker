@@ -89,7 +89,7 @@ interface AppContextValue {
   refreshQueued: () => Promise<void>;
   syncOffline: () => Promise<number>;
   login: (email: string, password: string) => Promise<void>;
-  signup: (name: string, email: string, password: string) => Promise<void>;
+  signup: (name: string, email: string, password: string, opts?: { dpdpConsent?: boolean; emailConsent?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -279,10 +279,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await refreshNotifications();
   };
 
-  const signup = async (name: string, email: string, password: string) => {
+  const signup = async (name: string, email: string, password: string, opts?: { dpdpConsent?: boolean; emailConsent?: boolean }) => {
     const res = await api<{ ok: boolean; token?: string }>("/api/auth/signup", {
       method: "POST",
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        dpdpConsent: opts?.dpdpConsent === true,
+        emailConsent: opts?.emailConsent === true,
+      }),
     });
     if (res.token) await setToken(res.token);
     await refreshUser();

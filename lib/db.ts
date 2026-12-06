@@ -32,6 +32,11 @@ const SCHEMA = [
     pfp TEXT,
     emails_opt_out INTEGER NOT NULL DEFAULT 0,
     username TEXT,
+    consent_version TEXT NOT NULL DEFAULT '2025.1',
+    consent_given_at TEXT,
+    public_profile INTEGER NOT NULL DEFAULT 1,
+    nominee_name TEXT NOT NULL DEFAULT '',
+    nominee_email TEXT NOT NULL DEFAULT '',
     last_active_at TEXT,
     created_at TEXT NOT NULL
   )`,
@@ -231,6 +236,28 @@ const SCHEMA = [
     read_at TEXT NOT NULL,
     PRIMARY KEY (user_id, notification_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS dpdp_grievances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    reference_code TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    subject TEXT NOT NULL,
+    details TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    resolution_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_dpdp_grievances_user ON dpdp_grievances(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS dpdp_consent_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_dpdp_consent_logs_user ON dpdp_consent_logs(user_id, created_at)`,
 ];
 
 type Stmt = { sql: string; args: any[] };
@@ -259,7 +286,7 @@ const MIGRATIONS = [
 ];
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 12) return;
+  if (v >= 13) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) {
       try { await db.run(sql); } catch {}
@@ -378,7 +405,38 @@ async function runMigrations(db: DB, v: number) {
       )`);
     } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '12')");
+  if (v < 13) {
+    try { await db.run("ALTER TABLE users ADD COLUMN consent_version TEXT NOT NULL DEFAULT '2025.1'"); } catch {}
+    try { await db.run("ALTER TABLE users ADD COLUMN consent_given_at TEXT"); } catch {}
+    try { await db.run("ALTER TABLE users ADD COLUMN public_profile INTEGER NOT NULL DEFAULT 1"); } catch {}
+    try { await db.run("ALTER TABLE users ADD COLUMN nominee_name TEXT NOT NULL DEFAULT ''"); } catch {}
+    try { await db.run("ALTER TABLE users ADD COLUMN nominee_email TEXT NOT NULL DEFAULT ''"); } catch {}
+    try {
+      await db.run(`CREATE TABLE IF NOT EXISTS dpdp_grievances (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        reference_code TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'general',
+        subject TEXT NOT NULL,
+        details TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        resolution_note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`);
+      await db.run("CREATE INDEX IF NOT EXISTS idx_dpdp_grievances_user ON dpdp_grievances(user_id, created_at)");
+      await db.run(`CREATE TABLE IF NOT EXISTS dpdp_consent_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )`);
+      await db.run("CREATE INDEX IF NOT EXISTS idx_dpdp_consent_logs_user ON dpdp_consent_logs(user_id, created_at)");
+    } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '13')");
 }
 
 async function migrateIfNeeded(db: DB) {
@@ -590,12 +648,20 @@ async function createOwner(db: DB) {
   console.log(`[db] Owner account created: ${OWNER_EMAIL}`);
 }
 
-/** Delete a user and ALL their data (admin cascade). */
+/** Delete a user and ALL their personal data (DPDP Rule 8 / admin cascade). */
 export async function deleteUserCascade(db: DB, userId: number) {
-  for (const t of ["sessions", "subjects", "goals", "timetables", "settings", "dsa_progress", "web_progress", "freeze_days", "planner_blocks", "habits", "habit_logs", "time_transfers", "xp_purchases", "password_resets", "push_subscriptions"]) {
-    await db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId);
+  for (const t of [
+    "sessions", "subjects", "goals", "timetables", "settings", "sprint_tasks",
+    "dsa_progress", "web_progress", "freeze_days", "planner_blocks", "habits",
+    "habit_logs", "time_transfers", "xp_purchases", "password_resets",
+    "push_subscriptions", "expenses", "recurring_expenses", "notification_reads",
+    "dpdp_grievances", "dpdp_consent_logs",
+  ]) {
+    try { await db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId); } catch {}
   }
+  try { await db.run("DELETE FROM app_notifications WHERE target_user_id = ?", userId); } catch {}
   await db.run("DELETE FROM users WHERE id = ?", userId);
+  seededSettings.delete(userId);
 }
 
 /* ------------------------------ DEMO SEED ------------------------------ */
