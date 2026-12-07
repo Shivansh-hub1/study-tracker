@@ -7,7 +7,7 @@ import {
   EXPENSE_CATS, INCOME_CATS, INCOME_SOURCES, PAYMENT_SOURCES, EntryType, summarizeEntries, toExpensesCsv,
 } from "../../../lib/expenses";
 import { useApp } from "../context";
-import { api } from "../api";
+import { api, peekCache, readCache, writeCache } from "../api";
 import { TABULAR } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -48,10 +48,10 @@ function isoDateOffset(daysAgo: number): string {
 }
 
 export function ExpensesScreen() {
-  const { theme, uiPrefs, syncServerSettings } = useApp();
-  const [entries, setEntries] = useState<any[]>([]);
-  const [recurring, setRecurring] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { theme, uiPrefs, syncServerSettings, syncTick } = useApp();
+  const [entries, setEntries] = useState<any[]>(() => peekCache<any>("expenses")?.expenses || []);
+  const [recurring, setRecurring] = useState<any[]>(() => peekCache<any>("recurring")?.recurring || []);
+  const [loading, setLoading] = useState(() => !peekCache("expenses"));
   const [view, setView] = useState<"tracker" | "analysis">("tracker");
   const [scope, setScope] = useState<"month" | "all">("month");
 
@@ -86,8 +86,17 @@ export function ExpensesScreen() {
   const [recDueDay, setRecDueDay] = useState("1");
   const [recSaving, setRecSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  React.useEffect(() => {
+    if (peekCache("expenses")) return;
+    Promise.all([readCache<any>("expenses"), readCache<any>("recurring")]).then(([e, r]) => {
+      if (e?.expenses) setEntries(e.expenses);
+      if (r?.recurring) setRecurring(r.recurring);
+      if (e) setLoading(false);
+    });
+  }, []);
+
+  const load = useCallback(async (manual = false) => {
+    if (manual || !peekCache("expenses")) setLoading(true);
     try {
       const [expRes, recRes] = await Promise.all([
         api<{ expenses: any[] }>("/api/expenses"),
@@ -95,15 +104,20 @@ export function ExpensesScreen() {
       ]);
       setEntries(expRes.expenses || []);
       setRecurring(recRes.recurring || []);
+      writeCache("expenses", expRes);
+      writeCache("recurring", recRes);
       syncServerSettings().catch(() => {});
     } catch (e: any) {
-      Alert.alert("Sync error", e?.message || "Could not load finances");
+      if (manual) Alert.alert("Sync error", e?.message || "Could not load finances");
     } finally {
       setLoading(false);
     }
   }, [syncServerSettings]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(false); }, [load]));
+  React.useEffect(() => {
+    if (syncTick > 0) load(false);
+  }, [syncTick, load]);
 
   const openModal = (kind: EntryType, existing?: any) => {
     if (existing) {
@@ -421,7 +435,7 @@ export function ExpensesScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
         contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
       >
         <ScreenHeader left={<FocusLogo size={30} />} title="Expense Tracker" subtitle="Add money & expenses by source" />
 

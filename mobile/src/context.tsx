@@ -88,6 +88,8 @@ interface AppContextValue {
   queuedCount: number;
   refreshQueued: () => Promise<void>;
   syncOffline: () => Promise<number>;
+  syncTick: number;
+  bumpSync: () => void;
   login: (email: string, password: string) => Promise<void>;
   signup: (name: string, email: string, password: string, opts?: { dpdpConsent?: boolean; emailConsent?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
@@ -98,6 +100,7 @@ const AppContext = createContext<AppContextValue>(null as any);
 export const useApp = () => useContext(AppContext);
 
 const PREF_KEY = "ff_mobile_prefs";
+const BOOT_CACHE_KEY = "ff_boot_v1";
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [booting, setBooting] = useState(true);
@@ -109,6 +112,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [queuedCount, setQueuedCount] = useState(0);
+  const [syncTick, setSyncTick] = useState(0);
+
+  const bumpSync = useCallback(() => {
+    setSyncTick((t) => t + 1);
+  }, []);
+
+  const persistBootCache = useCallback((patch: Partial<{ user: AuthUser | null; features: any; notifications: AppNotification[]; unreadCount: number }>) => {
+    AsyncStorage.getItem(BOOT_CACHE_KEY)
+      .then((raw) => {
+        const cur = raw ? JSON.parse(raw) : {};
+        return AsyncStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({ ...cur, ...patch }));
+      })
+      .catch(() => {});
+  }, []);
 
   const persistPrefs = async (nextTheme: string, nextFlair: FlairState, nextUi: UiPrefsState) => {
     try {
@@ -159,6 +176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncOffline = useCallback(async () => {
     const res = await flushOfflineQueue();
     setQueuedCount(res.remaining);
+    if (res.synced > 0) setSyncTick((t) => t + 1);
     return res.synced;
   }, []);
 
@@ -166,8 +184,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const feat = await api<{ habits: boolean; planner: boolean; smartPlan: boolean }>("/api/features");
       setFeatures(feat);
+      persistBootCache({ features: feat });
     } catch {}
-  }, []);
+  }, [persistBootCache]);
 
   const syncServerSettings = useCallback(async () => {
     try {
@@ -191,33 +210,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api<{ notifications: AppNotification[]; unreadCount: number }>("/api/notifications");
       const list = res.notifications || [];
+      const unread = res.unreadCount || 0;
       setNotifications(list);
-      setUnreadCount(res.unreadCount || 0);
+      setUnreadCount(unread);
+      persistBootCache({ notifications: list.slice(0, 20), unreadCount: unread });
       await presentAdminNotifications(list);
     } catch {}
-  }, []);
+  }, [persistBootCache]);
 
   const markNotificationsRead = useCallback(async () => {
     try {
       await api("/api/notifications", { method: "POST", body: JSON.stringify({ all: true }) });
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
       setUnreadCount(0);
+      persistBootCache({ unreadCount: 0 });
     } catch {}
-  }, []);
+  }, [persistBootCache]);
 
   const refreshUser = useCallback(async () => {
     const res = await api<{ user: AuthUser }>("/api/auth/me");
     setUser(res.user);
-  }, []);
+    persistBootCache({ user: res.user });
+  }, [persistBootCache]);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
-    initNotifications();
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      AsyncStorage.removeItem(BOOT_CACHE_KEY).catch(() => {});
+    });
+
     (async () => {
+      const [prefRaw, bootRaw, tok, qList] = await Promise.all([
+        AsyncStorage.getItem(PREF_KEY).catch(() => null),
+        AsyncStorage.getItem(BOOT_CACHE_KEY).catch(() => null),
+        getToken(),
+        getOfflineQueue(),
+      ]);
+
       try {
-        const raw = await AsyncStorage.getItem(PREF_KEY);
-        if (raw) {
-          const p = JSON.parse(raw);
+        if (prefRaw) {
+          const p = JSON.parse(prefRaw);
           if (p.themeId && APP_THEMES[p.themeId]) setThemeState(p.themeId);
           if (p.flair) setFlairState({ avatar: p.flair.avatar || "", title: p.flair.title || "", pet: p.flair.pet || "" });
           if (p.uiPrefs) {
@@ -242,30 +274,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {}
 
-      await refreshFeatures();
-      await refreshQueued();
-      const tok = await getToken();
-      if (tok) {
-        try {
-          await refreshUser();
-          await syncOffline();
-          await syncServerSettings();
-          await refreshNotifications();
-        } catch {
-          setUser(null);
-        }
-      }
-      setBooting(false);
-    })();
-  }, [refreshFeatures, refreshNotifications, refreshQueued, refreshUser, syncOffline, syncServerSettings]);
+      setQueuedCount(qList.length);
 
+      let hydratedUser = false;
+      try {
+        if (bootRaw && tok) {
+          const bc = JSON.parse(bootRaw);
+          if (bc?.features) setFeatures(bc.features);
+          if (Array.isArray(bc?.notifications)) setNotifications(bc.notifications);
+          if (typeof bc?.unreadCount === "number") setUnreadCount(bc.unreadCount);
+          if (bc?.user?.id) {
+            setUser(bc.user);
+            hydratedUser = true;
+          }
+        }
+      } catch {}
+
+      if (hydratedUser || !tok) {
+        // Instant paint (<30ms): show cached Dashboard or AuthScreen without waiting on network
+        setBooting(false);
+      }
+
+      if (tok) {
+        await Promise.allSettled([
+          refreshFeatures(),
+          refreshUser(),
+          syncOffline(),
+          syncServerSettings(),
+          refreshNotifications(),
+        ]);
+        setBooting(false);
+        setSyncTick((t) => t + 1);
+      } else {
+        refreshFeatures();
+      }
+
+      // Defer notification channel/permission setup until after first frame
+      initNotifications();
+    })();
+  }, [refreshFeatures, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
+
+  const lastFgSyncRef = React.useRef(Date.now());
   useEffect(() => {
     if (!user) return;
     const sub = AppState.addEventListener("change", (st) => {
-      if (st === "active") refreshNotifications();
+      if (st !== "active") return;
+      const now = Date.now();
+      const stale = now - lastFgSyncRef.current > 8000;
+      if (!stale && queuedCount === 0) return;
+      lastFgSyncRef.current = now;
+      Promise.allSettled([
+        syncOffline(),
+        syncServerSettings(),
+        refreshNotifications(),
+        refreshUser(),
+      ]).then(() => setSyncTick((t) => t + 1));
     });
     return () => sub.remove();
-  }, [user, refreshNotifications]);
+  }, [user, queuedCount, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
 
   const login = async (email: string, password: string) => {
     const res = await api<{ ok: boolean; token?: string }>("/api/auth/login", {
@@ -274,9 +340,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (res.token) await setToken(res.token);
     await refreshUser();
-    await syncOffline();
-    await syncServerSettings();
-    await refreshNotifications();
+    Promise.allSettled([syncOffline(), syncServerSettings(), refreshNotifications()]);
+    setSyncTick((t) => t + 1);
   };
 
   const signup = async (name: string, email: string, password: string, opts?: { dpdpConsent?: boolean; emailConsent?: boolean }) => {
@@ -292,7 +357,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (res.token) await setToken(res.token);
     await refreshUser();
-    await refreshNotifications();
+    refreshNotifications();
+    setSyncTick((t) => t + 1);
   };
 
   const logout = async () => {
@@ -301,6 +367,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setNotifications([]);
     setUnreadCount(0);
+    setQueuedCount(0);
   };
 
   return (
@@ -326,6 +393,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         queuedCount,
         refreshQueued,
         syncOffline,
+        syncTick,
+        bumpSync,
         login,
         signup,
         logout,

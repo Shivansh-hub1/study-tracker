@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { BADGES } from "../../../lib/achievements";
 import { useApp } from "../context";
-import { api, tzOffsetMin } from "../api";
+import { api, peekCache, readCache, tzOffsetMin, writeCache } from "../api";
 import { fmtMinutes, TABULAR } from "../theme";
 import {
   BadgePill, Btn, Card, Chip, EmptyState, ProgressBar, SectionTitle, SegmentedControl, StatTile,
@@ -30,24 +30,34 @@ const MODE_LABELS: Array<{ key: string; label: string; icon: keyof typeof Ionico
 
 export function AnalyticsScreen() {
   const nav = useNavigation<any>();
-  const { theme } = useApp();
+  const { theme, syncOffline, syncTick } = useApp();
   const [tab, setTab] = useState<"overview" | "trends" | "mastery">("overview");
   const [dailyMetric, setDailyMetric] = useState<"minutes" | "sessions">("minutes");
   const [selDayIdx, setSelDayIdx] = useState<number>(29);
   const [selWeekIdx, setSelWeekIdx] = useState<number>(11);
   const [selHour, setSelHour] = useState<number | null>(null);
 
-  const [stats, setStats] = useState<any>(null);
-  const [dailyTarget, setDailyTarget] = useState(120);
-  const [goals, setGoals] = useState<any[]>([]);
-  const [dsa, setDsa] = useState<any>(null);
-  const [web, setWeb] = useState<any>(null);
-  const [unlockYear, setUnlockYear] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<any>(() => peekCache<any>("stats")?.stats || null);
+  const [dailyTarget, setDailyTarget] = useState<number>(() => peekCache<any>("settings")?.settings?.daily_target_min || 120);
+  const [goals, setGoals] = useState<any[]>(() => peekCache<any>("goals")?.goals || []);
+  const [dsa, setDsa] = useState<any>(() => peekCache("dsa"));
+  const [web, setWeb] = useState<any>(() => peekCache("webdev"));
+  const [unlockYear, setUnlockYear] = useState<boolean>(() => Boolean((peekCache<any>("shop")?.items || []).some((i: any) => i.key === "unlock_year" && i.owned)));
+  const [loading, setLoading] = useState(() => !peekCache("stats"));
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  React.useEffect(() => {
+    if (peekCache("stats")) return;
+    Promise.all([readCache<any>("stats"), readCache<any>("dsa"), readCache<any>("webdev")]).then(([st, d, w]) => {
+      if (st?.stats) { setStats(st.stats); setLoading(false); }
+      if (d) setDsa(d);
+      if (w) setWeb(w);
+    });
+  }, []);
+
+  const load = useCallback(async (manual = false) => {
+    if (manual || !peekCache("stats")) setLoading(true);
     try {
+      await syncOffline();
       const off = tzOffsetMin();
       const [stRes, seRes, gRes, dRes, wRes, shRes] = await Promise.all([
         api(`/api/stats?offset=${off}`),
@@ -58,19 +68,24 @@ export function AnalyticsScreen() {
         api("/api/shop").catch(() => null),
       ]);
       setStats(stRes.stats);
-      if (seRes?.settings?.daily_target_min) setDailyTarget(Number(seRes.settings.daily_target_min));
-      if (gRes?.goals) setGoals(gRes.goals);
-      if (dRes) setDsa(dRes);
-      if (wRes) setWeb(wRes);
+      writeCache("stats", stRes);
+      if (seRes?.settings?.daily_target_min) { setDailyTarget(Number(seRes.settings.daily_target_min)); writeCache("settings", seRes); }
+      if (gRes?.goals) { setGoals(gRes.goals); writeCache("goals", gRes); }
+      if (dRes) { setDsa(dRes); writeCache("dsa", dRes); }
+      if (wRes) { setWeb(wRes); writeCache("webdev", wRes); }
+      if (shRes) writeCache("shop", shRes);
       setUnlockYear(Boolean((shRes?.items || []).some((i: any) => i.key === "unlock_year" && i.owned)));
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load analytics");
+      if (manual) Alert.alert("Sync error", e?.message || "Could not load analytics");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncOffline]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(false); }, [load]));
+  React.useEffect(() => {
+    if (syncTick > 0) load(false);
+  }, [syncTick, load]);
 
   const derived = useMemo(() => {
     const daily: Array<{ date: string; minutes: number; sessions: number }> = stats?.daily || [];
@@ -161,7 +176,7 @@ export function AnalyticsScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
     >
       <SegmentedControl
         value={tab}
@@ -562,21 +577,22 @@ const BADGE_CATS = ["all", "sessions", "streak", "hours", "level", "focus", "con
 
 export function AchievementsScreen() {
   const { theme } = useApp();
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<any>(() => peekCache<any>("stats")?.stats || null);
   const [cat, setCat] = useState("all");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !peekCache("stats"));
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (manual = false) => {
+    if (manual || !peekCache("stats")) setLoading(true);
     try {
       const res = await api(`/api/stats?offset=${tzOffsetMin()}`);
       setStats(res.stats);
+      writeCache("stats", res);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(false); }, [load]));
 
   const unlockedCount = stats ? BADGES.filter((b) => b.test(stats)).length : 0;
   const shown = BADGES.filter((b) => cat === "all" || b.category === cat);
@@ -585,7 +601,7 @@ export function AchievementsScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
     >
       <Card elevated>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>

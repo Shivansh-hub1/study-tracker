@@ -11,24 +11,9 @@ export function Card({
   children, style, elevated,
 }: { children: React.ReactNode; style?: ViewStyle; elevated?: boolean }) {
   const { theme, uiPrefs } = useApp();
-  const anim = useRef(new Animated.Value(uiPrefs.animations ? 0 : 1)).current;
-
-  useEffect(() => {
-    if (!uiPrefs.animations) {
-      anim.setValue(1);
-      return;
-    }
-    Animated.timing(anim, {
-      toValue: 1,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [anim, uiPrefs.animations]);
-
   const isAmoled = theme.bg === "#000000";
   return (
-    <Animated.View
+    <View
       style={[
         {
           backgroundColor: theme.card,
@@ -36,15 +21,6 @@ export function Card({
           borderWidth: 1,
           borderRadius: uiPrefs.compact ? 14 : 20,
           padding: uiPrefs.compact ? 12 : 16,
-          opacity: anim,
-          transform: [
-            {
-              translateY: anim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [8, 0],
-              }),
-            },
-          ],
           ...(elevated
             ? {
                 shadowColor: isAmoled ? theme.accent : "#000",
@@ -65,7 +41,7 @@ export function Card({
       ]}
     >
       {children}
-    </Animated.View>
+    </View>
   );
 }
 

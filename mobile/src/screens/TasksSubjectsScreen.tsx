@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api } from "../api";
+import { api, peekCache, readCache, writeCache } from "../api";
 import { fmtMinutes, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
@@ -16,12 +16,12 @@ const COLORS = ["#6366f1", "#10b981", "#ec4899", "#f59e0b", "#0ea5e9", "#8b5cf6"
 export function TasksSubjectsScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { theme } = useApp();
+  const { theme, syncOffline, syncTick } = useApp();
   const initialTab = route.params?.screenTab === "sessions" ? "sessions" : "subjects";
   const [tab, setTab] = useState<"subjects" | "sessions">(initialTab);
-  const [loading, setLoading] = useState(true);
-  const [subjects, setSubjects] = useState<any[]>([]);
-  const [sessions, setSessions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(() => !peekCache("subjects") && !peekCache("sessions"));
+  const [subjects, setSubjects] = useState<any[]>(() => peekCache<any>("subjects")?.subjects || []);
+  const [sessions, setSessions] = useState<any[]>(() => peekCache<any>("sessions")?.sessions || []);
 
   const [subjModal, setSubjModal] = useState(false);
   const [sName, setSName] = useState("");
@@ -34,25 +34,40 @@ export function TasksSubjectsScreen() {
   const [mTopic, setMTopic] = useState("");
   const [mNotes, setMNotes] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  React.useEffect(() => {
+    if (peekCache("subjects") || peekCache("sessions")) return;
+    Promise.all([readCache<any>("subjects"), readCache<any>("sessions")]).then(([su, se]) => {
+      if (su?.subjects) setSubjects(su.subjects);
+      if (se?.sessions) setSessions(se.sessions);
+      if (su || se) setLoading(false);
+    });
+  }, []);
+
+  const load = useCallback(async (manual = false) => {
+    if (manual || (!peekCache("subjects") && !peekCache("sessions"))) setLoading(true);
     try {
+      await syncOffline();
       const [su, se] = await Promise.all([api("/api/subjects"), api("/api/sessions?limit=60")]);
       setSubjects(su.subjects || []);
       setSessions(se.sessions || []);
+      writeCache("subjects", su);
+      writeCache("sessions", se);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load subjects");
+      if (manual) Alert.alert("Sync error", e?.message || "Could not load subjects");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncOffline]);
 
   useFocusEffect(useCallback(() => {
     if (route.params?.screenTab === "sessions" || route.params?.screenTab === "subjects") {
       setTab(route.params.screenTab);
     }
-    load();
+    load(false);
   }, [load, route.params?.screenTab]));
+  React.useEffect(() => {
+    if (syncTick > 0) load(false);
+  }, [syncTick, load]);
 
   const saveSubject = async () => {
     if (!sName.trim()) return;
@@ -114,7 +129,7 @@ export function TasksSubjectsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
       >
         <ScreenHeader
           title="Subjects & Log"

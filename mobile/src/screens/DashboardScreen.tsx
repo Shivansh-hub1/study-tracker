@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, tzOffsetMin } from "../api";
+import { api, peekCache, readCache, tzOffsetMin, writeCache } from "../api";
 import { fmtMinutes, getFlairIconName, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -21,13 +21,14 @@ const GOAL_KINDS = [
 export function DashboardScreen() {
   const nav = useNavigation<any>();
   const {
-    theme, user, flair, uiPrefs, queuedCount, syncOffline,
+    theme, user, flair, uiPrefs, queuedCount, syncOffline, syncTick,
     notifications, unreadCount, refreshNotifications, markNotificationsRead,
   } = useApp();
-  const [dash, setDash] = useState<any>(null);
-  const [smart, setSmart] = useState<any>(null);
-  const [dailyTargetMin, setDailyTargetMin] = useState(120);
-  const [loading, setLoading] = useState(true);
+  const [dash, setDash] = useState<any>(() => peekCache("dash"));
+  const [smart, setSmart] = useState<any>(() => peekCache("smartplan"));
+  const [dailyTargetMin, setDailyTargetMin] = useState<number>(() => peekCache<any>("settings")?.settings?.daily_target_min || 120);
+  const [loading, setLoading] = useState(() => !peekCache("dash"));
+  const [syncErr, setSyncErr] = useState(false);
   const [freezeBusy, setFreezeBusy] = useState(false);
 
   const [notifModal, setNotifModal] = useState(false);
@@ -37,9 +38,20 @@ export function DashboardScreen() {
   const [gTarget, setGTarget] = useState("120");
   const [gBusy, setGBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  React.useEffect(() => {
+    if (peekCache("dash")) return;
+    Promise.all([readCache("dash"), readCache("smartplan"), readCache<any>("settings")]).then(([d, sp, se]) => {
+      if (d) setDash(d);
+      if (sp) setSmart(sp);
+      if (se?.settings?.daily_target_min) setDailyTargetMin(Number(se.settings.daily_target_min));
+      if (d) setLoading(false);
+    });
+  }, []);
+
+  const load = useCallback(async (manual = false) => {
+    if (manual || !peekCache("dash")) setLoading(true);
     try {
+      await syncOffline();
       const off = tzOffsetMin();
       const [d, sp, se] = await Promise.all([
         api(`/api/dashboard?offset=${off}`),
@@ -48,16 +60,28 @@ export function DashboardScreen() {
         refreshNotifications(),
       ]);
       setDash(d);
-      if (sp) setSmart(sp);
-      if (se?.settings?.daily_target_min) setDailyTargetMin(Number(se.settings.daily_target_min));
+      writeCache("dash", d);
+      if (sp) {
+        setSmart(sp);
+        writeCache("smartplan", sp);
+      }
+      if (se?.settings?.daily_target_min) {
+        setDailyTargetMin(Number(se.settings.daily_target_min));
+        writeCache("settings", se);
+      }
+      setSyncErr(false);
     } catch (e: any) {
-      Alert.alert("Sync error", e?.message || "Could not load dashboard");
+      setSyncErr(true);
+      if (manual) Alert.alert("Sync error", e?.message || "Could not load dashboard");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshNotifications, syncOffline]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(false); }, [load]));
+  React.useEffect(() => {
+    if (syncTick > 0) load(false);
+  }, [syncTick, load]);
 
   const toggleFreeze = async () => {
     if (!dash) return;
@@ -117,8 +141,14 @@ export function DashboardScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
       >
+        {syncErr && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: `${theme.warn}18`, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: `${theme.warn}44` }}>
+            <Ionicons name="cloud-offline-outline" size={14} color={theme.warn} />
+            <Text style={{ color: theme.muted, fontSize: 11.5, flex: 1 }}>Showing cached stats — pull down to retry sync</Text>
+          </View>
+        )}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <FocusLogo size={24} />

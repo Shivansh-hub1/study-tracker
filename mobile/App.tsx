@@ -301,14 +301,14 @@ function OpeningSplash() {
 
   useEffect(() => {
     if (booting) return;
-    const t = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(fade, { toValue: 0, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.timing(scale, { toValue: 1.07, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      ]).start(() => setDone(true));
-    }, 550);
-    return () => clearTimeout(t);
-  }, [booting, fade, scale]);
+    // Fade out immediately once local storage/boot resolves — zero artificial startup delay
+    Animated.timing(fade, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => setDone(true));
+  }, [booting, fade]);
 
   if (done) return null;
 

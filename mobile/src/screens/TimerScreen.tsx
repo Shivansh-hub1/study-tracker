@@ -6,7 +6,7 @@ import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, OfflineSessionPayload, queueSessionOffline } from "../api";
+import { api, OfflineSessionPayload, peekCache, queueSessionOffline, readCache, writeCache } from "../api";
 import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
@@ -17,15 +17,24 @@ type Phase = "work" | "short" | "long";
 export function TimerScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { theme, uiPrefs, refreshQueued } = useApp();
+  const { theme, uiPrefs, queuedCount, refreshQueued, syncTick } = useApp();
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  const [subjects, setSubjects] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<any[]>(() => peekCache<any>("subjects")?.subjects || []);
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [topic, setTopic] = useState("");
   const [notes, setNotes] = useState("");
 
-  const [pomoCfg, setPomoCfg] = useState({ work: 25, short: 5, long: 15, rounds: 4, autoNext: true });
+  const [pomoCfg, setPomoCfg] = useState(() => {
+    const s = peekCache<any>("settings")?.settings;
+    return {
+      work: s?.pomo_work || 25,
+      short: s?.pomo_short || 5,
+      long: s?.pomo_long || 15,
+      rounds: s?.pomo_rounds || 4,
+      autoNext: s ? s.auto_next === 1 : true,
+    };
+  });
   const [mode, setMode] = useState<Mode>("pomodoro");
   const [phase, setPhase] = useState<Phase>("work");
   const [round, setRound] = useState(1);
@@ -77,29 +86,58 @@ export function TimerScreen() {
     return () => loop.stop();
   }, [running, uiPrefs.animations, pulseAnim]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (route.params?.presetSubjectId !== undefined) {
-        setSubjectId(route.params.presetSubjectId);
-      }
-      Promise.all([api("/api/subjects"), api("/api/settings"), api("/api/shop").catch(() => null)]).then(([su, se, sh]) => {
-        setSubjects(su.subjects || []);
-        const s = se.settings;
+  useEffect(() => {
+    if (!peekCache("subjects")) {
+      readCache<any>("subjects").then((su) => { if (su?.subjects) setSubjects(su.subjects); });
+    }
+    if (!peekCache("settings")) {
+      readCache<any>("settings").then((se) => {
+        const s = se?.settings;
         if (s) {
-          const cfg = {
+          setPomoCfg({
             work: s.pomo_work || 25,
             short: s.pomo_short || 5,
             long: s.pomo_long || 15,
             rounds: s.pomo_rounds || 4,
             autoNext: s.auto_next === 1,
-          };
-          setPomoCfg(cfg);
-          if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
+          });
         }
-        setHasConfetti(Boolean((sh?.items || []).some((i: any) => i.key === "confetti" && i.owned)));
-      }).catch(() => {});
-    }, [running, mode, phase, route.params?.presetSubjectId])
+      });
+    }
+  }, []);
+
+  const syncTimerMeta = useCallback(() => {
+    Promise.all([api("/api/subjects"), api("/api/settings"), api("/api/shop").catch(() => null)]).then(([su, se, sh]) => {
+      setSubjects(su.subjects || []);
+      writeCache("subjects", su);
+      const s = se?.settings;
+      if (s) {
+        writeCache("settings", se);
+        const cfg = {
+          work: s.pomo_work || 25,
+          short: s.pomo_short || 5,
+          long: s.pomo_long || 15,
+          rounds: s.pomo_rounds || 4,
+          autoNext: s.auto_next === 1,
+        };
+        setPomoCfg(cfg);
+        if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
+      }
+      setHasConfetti(Boolean((sh?.items || []).some((i: any) => i.key === "confetti" && i.owned)));
+    }).catch(() => {});
+  }, [running, mode, phase]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (route.params?.presetSubjectId !== undefined) {
+        setSubjectId(route.params.presetSubjectId);
+      }
+      syncTimerMeta();
+    }, [route.params?.presetSubjectId, syncTimerMeta])
   );
+  useEffect(() => {
+    if (syncTick > 0) syncTimerMeta();
+  }, [syncTick, syncTimerMeta]);
 
   const phaseDuration = useCallback((p: Phase) => {
     return (p === "work" ? pomoCfg.work : p === "short" ? pomoCfg.short : pomoCfg.long) * 60;
@@ -303,6 +341,15 @@ export function TimerScreen() {
             </View>
           }
         />
+
+        {queuedCount > 0 && (
+          <Card style={{ borderColor: theme.warn, backgroundColor: `${theme.warn}18`, flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Ionicons name="cloud-upload-outline" size={16} color={theme.warn} />
+            <Text style={{ color: theme.text, fontSize: 12.5, fontWeight: "700", flex: 1 }}>
+              {queuedCount} offline session(s) queued — auto-syncing on reconnect
+            </Text>
+          </Card>
+        )}
 
         {celebrating && (
           <Card style={{ borderColor: theme.success, backgroundColor: `${theme.success}1e`, flexDirection: "row", alignItems: "center", gap: 10 }}>
