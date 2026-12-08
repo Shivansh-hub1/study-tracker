@@ -587,15 +587,20 @@ p { margin: 0; }
 select.input,
 .select {
   color-scheme: inherit;
-  background: var(--surface-2);
+  background-color: var(--surface-2);
   color: var(--text);
 }
 select.input option,
 .select option {
-  background-color: var(--surface);
+  background-color: var(--surface-2);
   color: var(--text);
   padding: 10px 12px;
   font-size: 14px;
+}
+:root[data-theme="glass-dark"] .select option,
+:root[data-theme="glass-dark"] select.input option {
+  background-color: #141029;
+  color: #f4f1ff;
 }
 :root[data-theme="light"] .select option,
 :root[data-theme="glass-light"] .select option,
@@ -603,6 +608,7 @@ select.input option,
 :root[data-theme="glass"] .select option,
 :root[data-theme="matyou"] .select option,
 :root[data-theme="light"] select.input option,
+:root[data-theme="glass-light"] select.input option,
 :root[data-theme="sakura"] select.input option,
 :root[data-theme="glass"] select.input option,
 :root[data-theme="matyou"] select.input option {
@@ -624,6 +630,9 @@ select.select {
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
   padding-right: 36px;
+}
+select.select::picker-icon {
+  display: none;
 }
 
 ::selection { background: var(--accent); color: var(--on-accent); }
@@ -1632,7 +1641,7 @@ select.select {
 /* glass inputs */
 :root[data-theme="glass"] .input,
 :root[data-theme="glass"] .select {
-  background: rgba(255, 255, 255, 0.6);
+  background-color: rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(148, 163, 184, 0.35);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -1738,7 +1747,7 @@ select.select {
 /* outlined text fields */
 :root[data-theme="matyou"] .input,
 :root[data-theme="matyou"] .select {
-  background: #FEF7FF;
+  background-color: #FEF7FF;
   border: 1px solid #79747E;
 }
 :root[data-theme="matyou"] .input:focus,

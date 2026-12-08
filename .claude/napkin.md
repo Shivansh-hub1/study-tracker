@@ -39,6 +39,8 @@
    Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and update `deleteUserCascade` whenever adding a SQL user table.
 8. **[2026-12-08] Mobile `AbortController` / OkHttp surfaces `"Fetch request has been canceled"` on transient cancellations and awaiting `load()` after mutations fakes save failures**
    Do instead: deduplicate in-flight `GET`s with 1 safe retry on transient errors (`isTransientFetchError`), keep SWR stale cache intact on `POST`/`PATCH`/`DELETE` (`mutateSWR`), and trigger non-blocking background revalidation.
+9. **[2026-12-08] Prefilled `<input list="...">` (`<datalist>`) hides unselected presets inside modals and `background:` shorthand resets `select.select` chevrons**
+   Do instead: use a portal-mounted `<DropdownSelect>` with an explicit custom-input toggle for editable presets, and keep `background-color` separate from `background-image` plus separate `::picker-icon` rules on `<select>`.
 
 ## User Directives
 1. **[2026-12-08] Follow Ponytail simplicity and preserve contrast across all active web/mobile themes (including high-contrast monochrome Resend)**

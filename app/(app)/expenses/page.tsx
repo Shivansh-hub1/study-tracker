@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Wallet, Plus, Minus, ArrowLeftRight, Download, Trash2, Pencil,
-  Repeat, TrendingUp, PiggyBank, Search, CheckCircle2,
+  Repeat, TrendingUp, PiggyBank, Search, CheckCircle2, ChevronDown, Check,
 } from "lucide-react";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
@@ -29,6 +30,195 @@ function fmtMoney(n: number, sym: string): string {
 function todayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function DropdownSelect({
+  value,
+  options,
+  onChange,
+  allowCustom,
+  customPlaceholder = "Enter custom value...",
+  ariaLabel,
+}: {
+  value: string;
+  options: readonly string[];
+  onChange: (next: string) => void;
+  allowCustom?: boolean;
+  customPlaceholder?: string;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const isPreset = options.includes(value);
+  const [customMode, setCustomMode] = useState(() => Boolean(allowCustom && value && !isPreset));
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({
+    top: 0, left: 0, width: 220, maxHeight: 220,
+  });
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const typedRef = useRef(false);
+
+  useEffect(() => {
+    if (!allowCustom) return;
+    if (value && !isPreset) {
+      setCustomMode(true);
+    } else if (isPreset && !typedRef.current) {
+      setCustomMode(false);
+    }
+    typedRef.current = false;
+  }, [allowCustom, isPreset, value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - r.bottom - 12;
+      const spaceAbove = r.top - 12;
+      if (spaceBelow >= 170 || spaceBelow >= spaceAbove) {
+        setPos({ top: r.bottom + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceBelow)) });
+      } else {
+        setPos({ bottom: window.innerHeight - r.top + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceAbove)) });
+      }
+    };
+    place();
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (wrapRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const onScroll = (e: Event) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef}>
+      {allowCustom && customMode ? (
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            autoFocus
+            className="input"
+            value={value}
+            onChange={(e) => { typedRef.current = true; onChange(e.target.value); }}
+            placeholder={customPlaceholder}
+            aria-label={ariaLabel}
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => { setCustomMode(false); setOpen(true); }}
+            title="Choose from preset sources"
+          >
+            Presets
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="input"
+          role="combobox"
+          aria-label={ariaLabel}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            gap: 8, textAlign: "left", cursor: "pointer",
+            background: "var(--surface-2)",
+            borderColor: open ? "var(--accent)" : undefined,
+            boxShadow: open ? "0 0 0 3px var(--ring)" : undefined,
+          }}
+        >
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: value ? "var(--text)" : "var(--muted)" }}>
+            {value || "Select..."}
+          </span>
+          <ChevronDown size={15} style={{ flexShrink: 0, color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }} />
+        </button>
+      )}
+      {open && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-label={ariaLabel}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: "fixed",
+            top: pos.top,
+            bottom: pos.bottom,
+            left: pos.left,
+            width: pos.width,
+            maxHeight: pos.maxHeight,
+            overflowY: "auto",
+            zIndex: 240,
+            padding: 6,
+            borderRadius: 12,
+            border: "1px solid var(--border)",
+            backgroundColor: "var(--surface-2)",
+            background: "color-mix(in srgb, var(--bg) 92%, var(--text) 8%)",
+            color: "var(--text)",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          {options.map((opt) => {
+            const active = opt === value;
+            return (
+              <button
+                key={opt}
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={`menu-item ${active ? "on" : ""}`}
+                style={{ justifyContent: "space-between" }}
+                onClick={() => {
+                  setCustomMode(false);
+                  onChange(opt);
+                  setOpen(false);
+                }}
+              >
+                <span>{opt}</span>
+                {active && <Check size={14} />}
+              </button>
+            );
+          })}
+          {allowCustom && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="menu-item"
+              style={{ borderTop: "1px solid var(--border)", marginTop: 4, borderRadius: "0 0 9px 9px", color: "var(--accent)" }}
+              onClick={() => {
+                setCustomMode(true);
+                if (isPreset) onChange("");
+                setOpen(false);
+              }}
+            >
+              <span>+ Other / Custom source...</span>
+            </button>
+          )}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
 }
 
 export default function ExpensesPage() {
@@ -468,7 +658,15 @@ export default function ExpensesPage() {
             <button key={t} type="button" className={`chip ${entryType === t ? "on" : ""}`} onClick={() => {
               setEntryType(t);
               setCategory(t === "income" ? "Allowance" : t === "transfer" ? "Transfer" : "Books");
-              if (!editingId && (!source || source === "Bank" || source === "UPI")) setSource(t === "income" ? "Bank" : "UPI");
+              if (!editingId && (!source || source === "Bank" || source === "UPI")) {
+                const nextSrc = t === "income" ? "Bank" : "UPI";
+                setSource(nextSrc);
+                if (t === "transfer" && (!toSource || toSource.toLowerCase() === nextSrc.toLowerCase())) {
+                  setToSource("Cash");
+                }
+              } else if (t === "transfer" && !toSource) {
+                setToSource(source === "Cash" ? "Bank" : "Cash");
+              }
             }}>
               {t === "expense" ? "Expense (-)" : t === "income" ? "Add money (+)" : "Transfer (⇄)"}
             </button>
@@ -476,13 +674,32 @@ export default function ExpensesPage() {
         </div>
         <div className="field">
           <label className="label">{entryType === "income" ? "Received into / Source" : entryType === "transfer" ? "From source" : "Paid from source"}</label>
-          <input className="input" list="ff-sources" value={source} onChange={(e) => setSource(e.target.value)} placeholder="UPI, Cash, HDFC Bank..." />
-          <datalist id="ff-sources">{presetSources.map((s) => <option key={s} value={s} />)}</datalist>
+          <DropdownSelect
+            ariaLabel={entryType === "income" ? "Received into / Source" : entryType === "transfer" ? "From source" : "Paid from source"}
+            value={source}
+            options={presetSources}
+            onChange={(next) => {
+              setSource(next);
+              if (entryType === "transfer" && next && next.toLowerCase() === toSource.toLowerCase()) {
+                const alt = presetSources.find((s) => s.toLowerCase() !== next.toLowerCase());
+                if (alt) setToSource(alt);
+              }
+            }}
+            allowCustom
+            customPlaceholder="UPI, Cash, HDFC Bank..."
+          />
         </div>
         {entryType === "transfer" && (
           <div className="field">
             <label className="label">Destination source</label>
-            <input className="input" list="ff-sources" value={toSource} onChange={(e) => setToSource(e.target.value)} placeholder="Cash, UPI..." />
+            <DropdownSelect
+              ariaLabel="Destination source"
+              value={toSource}
+              options={presetSources.filter((s) => s.toLowerCase() !== source.trim().toLowerCase())}
+              onChange={setToSource}
+              allowCustom
+              customPlaceholder="Cash, Bank, Wallet..."
+            />
           </div>
         )}
         <div className="field">
@@ -502,9 +719,12 @@ export default function ExpensesPage() {
         {entryType !== "transfer" && (
           <div className="field">
             <label className="label">Category</label>
-            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {(entryType === "income" ? INCOME_CATS : EXPENSE_CATS).map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <DropdownSelect
+              ariaLabel="Category"
+              value={category}
+              options={entryType === "income" ? INCOME_CATS : EXPENSE_CATS}
+              onChange={setCategory}
+            />
           </div>
         )}
         <div className="field">
@@ -513,7 +733,7 @@ export default function ExpensesPage() {
         </div>
         <div className="modal-actions">
           <button className="btn" onClick={() => setModalOpen(false)}>Cancel</button>
-          <button className="btn btn-primary" onClick={saveEntry} disabled={busy || !(Number(amount) > 0)}>Save</button>
+          <button className="btn btn-primary" onClick={saveEntry} disabled={busy || !(Number(amount) > 0) || !source.trim() || (entryType === "transfer" && !toSource.trim())}>Save</button>
         </div>
       </Modal>
 
@@ -521,9 +741,7 @@ export default function ExpensesPage() {
       <Modal open={budgetModal} onClose={() => setBudgetModal(false)} title="Monthly Expense Budget (Synced)">
         <div className="field">
           <label className="label">Currency</label>
-          <select className="select" value={bCur} onChange={(e) => setBCur(e.target.value)}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <DropdownSelect ariaLabel="Currency" value={bCur} options={CURRENCIES} onChange={setBCur} />
         </div>
         <div className="field">
           <label className="label">Monthly Limit ({bCur})</label>
@@ -554,18 +772,23 @@ export default function ExpensesPage() {
         <div className="grid grid-2" style={{ gap: 10 }}>
           <div className="field">
             <label className="label">Source</label>
-            <input className="input" value={rSource} onChange={(e) => setRSource(e.target.value)} />
+            <DropdownSelect
+              ariaLabel="Recurring bill source"
+              value={rSource}
+              options={Array.from(new Set([...PAYMENT_SOURCES, ...metrics.sources]))}
+              onChange={setRSource}
+              allowCustom
+              customPlaceholder="UPI, Cash, HDFC Bank..."
+            />
           </div>
           <div className="field">
             <label className="label">Category</label>
-            <select className="select" value={rCat} onChange={(e) => setRCat(e.target.value)}>
-              {EXPENSE_CATS.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <DropdownSelect ariaLabel="Recurring bill category" value={rCat} options={EXPENSE_CATS} onChange={setRCat} />
           </div>
         </div>
         <div className="modal-actions">
           <button className="btn" onClick={() => setRecModal(false)}>Cancel</button>
-          <button className="btn btn-primary" onClick={addRecurring} disabled={busy || !rTitle.trim() || !(Number(rAmount) > 0)}>Save bill</button>
+          <button className="btn btn-primary" onClick={addRecurring} disabled={busy || !rTitle.trim() || !(Number(rAmount) > 0) || !rSource.trim()}>Save bill</button>
         </div>
       </Modal>
     </div>
