@@ -1,31 +1,24 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Alert } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
-import { fmtTimer, getFlairIconName, TABULAR } from "../theme";
+import { useSWR } from "../swr";
+import { APP_THEMES, fmtTimer, getFlairIconName, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, EmptyState, SectionTitle } from "../ui";
 
 const SHOP_CATS = ["All", "Utility", "Unlocks", "Themes", "Profile", "Pets", "Cosmetics"];
 
 export function ShopScreen() {
-  const { theme, themeId, setThemeId, setFlair } = useApp();
-  const [data, setData] = useState<any>(null);
+  const { theme, themeId, setThemeId, setFlair, syncTick } = useApp();
   const [cat, setCat] = useState("All");
-  const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await api("/api/shop"));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const { data, isRefreshing, refresh, mutate } = useSWR<any>(
+    "shop",
+    () => api("/api/shop"),
+    { syncTick }
+  );
 
   const buyOrEquip = async (item: any) => {
     if (item.owned) {
@@ -38,9 +31,17 @@ export function ShopScreen() {
     }
     setBusyKey(item.key);
     try {
-      await api("/api/shop", { method: "POST", body: JSON.stringify({ item: item.key }) });
+      const res = await api("/api/shop", { method: "POST", body: JSON.stringify({ item: item.key }) });
+      mutate((prev: any) => {
+        if (!prev) return prev;
+        const nextItems = (prev.items || []).map((x: any) =>
+          x.key === item.key && !x.repeatable ? { ...x, owned: true } : x
+        );
+        const spentNext = typeof res?.spent === "number" ? res.spent : (prev.spent || 0) + (item.cost || 0);
+        const xpAvailNext = typeof res?.xpAvailable === "number" ? res.xpAvailable : Math.max(0, (prev.xpAvailable || 0) - (item.cost || 0));
+        return { ...prev, items: nextItems, spent: spentNext, xpAvailable: xpAvailNext };
+      });
       Alert.alert("Unlocked!", `Purchased ${item.name}`);
-      await load();
     } catch (e: any) {
       Alert.alert("Cannot purchase", e?.message || "Not enough XP");
     } finally {
@@ -48,13 +49,17 @@ export function ShopScreen() {
     }
   };
 
-  const items = (data?.items || []).filter((i: any) => cat === "All" || i.cat === cat);
+  const items = (data?.items || []).filter(
+    (i: any) =>
+      !(i.key?.startsWith("theme_") && !APP_THEMES[i.key.replace("theme_", "")]) &&
+      (cat === "All" || i.cat === cat)
+  );
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={theme.accent} />}
     >
       <Card elevated>
         <Text style={{ color: theme.muted, fontSize: 11.5, fontWeight: "700", letterSpacing: 0.6 }}>AVAILABLE XP</Text>
@@ -243,24 +248,19 @@ export function RoomScreen() {
 const DAY_LABELS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function TimetablesScreen() {
-  const { theme } = useApp();
-  const [items, setItems] = useState<any[]>([]);
-  const [subjects, setSubjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { theme, syncTick } = useApp();
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [tt, su] = await Promise.all([api("/api/timetables"), api("/api/subjects")]);
-      setItems(tt.timetables || []);
-      setSubjects(su.subjects || []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const ttSwr = useSWR<{ timetables: any[] }>("timetables", () => api("/api/timetables"), { syncTick });
+  const subSwr = useSWR<{ subjects: any[] }>("subjects", () => api("/api/subjects"), { syncTick });
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const items = ttSwr.data?.timetables || [];
+  const subjects = subSwr.data?.subjects || [];
+  const loading = ttSwr.isLoading;
+
+  const onRefresh = useCallback(async () => {
+    await Promise.all([ttSwr.refresh(), subSwr.refresh()]);
+  }, [ttSwr.refresh, subSwr.refresh]);
 
   const generateQuick = async () => {
     if (!subjects.length) {
@@ -269,7 +269,7 @@ export function TimetablesScreen() {
     }
     setBusy(true);
     try {
-      await api("/api/timetables", {
+      const res = await api<{ timetable?: any }>("/api/timetables", {
         method: "POST",
         body: JSON.stringify({
           name: `Plan ${new Date().toLocaleDateString()}`,
@@ -288,7 +288,11 @@ export function TimetablesScreen() {
           },
         }),
       });
-      await load();
+      if (res?.timetable) {
+        ttSwr.mutate((prev) => ({ timetables: [res.timetable, ...(prev?.timetables || [])] }));
+      } else {
+        ttSwr.mutate((prev) => prev || { timetables: [] });
+      }
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Could not generate timetable");
     } finally {
@@ -296,11 +300,22 @@ export function TimetablesScreen() {
     }
   };
 
+  const removeTimetable = async (id: number) => {
+    try {
+      await api(`/api/timetables/${id}`, { method: "DELETE" });
+      ttSwr.mutate((prev) => ({
+        timetables: (prev?.timetables || []).filter((x: any) => x.id !== id),
+      }));
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not delete timetable");
+    }
+  };
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={ttSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
     >
       <Btn label="Auto-Generate Weekly Timetable" variant="primary" busy={busy} onPress={generateQuick} />
       {items.length === 0 && !loading ? (
@@ -312,7 +327,7 @@ export function TimetablesScreen() {
             <Btn
               label="Delete"
               variant="danger"
-              onPress={async () => { await api(`/api/timetables/${tt.id}`, { method: "DELETE" }); load(); }}
+              onPress={() => removeTimetable(tt.id)}
               style={{ minHeight: 34, paddingVertical: 5, paddingHorizontal: 10 }}
               textStyle={{ fontSize: 11.5 }}
             />

@@ -4,7 +4,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, peekCache, readCache, writeCache } from "../api";
+import { api } from "../api";
+import { useSWR } from "../swr";
 import { fmtMinutes, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
@@ -19,9 +20,11 @@ export function TasksSubjectsScreen() {
   const { theme, syncOffline, syncTick } = useApp();
   const initialTab = route.params?.screenTab === "sessions" ? "sessions" : "subjects";
   const [tab, setTab] = useState<"subjects" | "sessions">(initialTab);
-  const [loading, setLoading] = useState(() => !peekCache("subjects") && !peekCache("sessions"));
-  const [subjects, setSubjects] = useState<any[]>(() => peekCache<any>("subjects")?.subjects || []);
-  const [sessions, setSessions] = useState<any[]>(() => peekCache<any>("sessions")?.sessions || []);
+  const subSwr = useSWR<{ subjects: any[] }>("subjects", () => api("/api/subjects"), { syncTick });
+  const sessSwr = useSWR<{ sessions: any[] }>("sessions", () => api("/api/sessions?limit=60"), { syncTick });
+  const subjects = subSwr.data?.subjects || [];
+  const sessions = sessSwr.data?.sessions || [];
+  const loading = subSwr.isLoading && sessSwr.isLoading;
 
   const [subjModal, setSubjModal] = useState(false);
   const [sName, setSName] = useState("");
@@ -34,51 +37,28 @@ export function TasksSubjectsScreen() {
   const [mTopic, setMTopic] = useState("");
   const [mNotes, setMNotes] = useState("");
 
-  React.useEffect(() => {
-    if (peekCache("subjects") || peekCache("sessions")) return;
-    Promise.all([readCache<any>("subjects"), readCache<any>("sessions")]).then(([su, se]) => {
-      if (su?.subjects) setSubjects(su.subjects);
-      if (se?.sessions) setSessions(se.sessions);
-      if (su || se) setLoading(false);
-    });
-  }, []);
-
-  const load = useCallback(async (manual = false) => {
-    if (manual || (!peekCache("subjects") && !peekCache("sessions"))) setLoading(true);
-    try {
-      await syncOffline();
-      const [su, se] = await Promise.all([api("/api/subjects"), api("/api/sessions?limit=60")]);
-      setSubjects(su.subjects || []);
-      setSessions(se.sessions || []);
-      writeCache("subjects", su);
-      writeCache("sessions", se);
-    } catch (e: any) {
-      if (manual) Alert.alert("Sync error", e?.message || "Could not load subjects");
-    } finally {
-      setLoading(false);
-    }
-  }, [syncOffline]);
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([syncOffline(), subSwr.refresh(), sessSwr.refresh()]);
+  }, [syncOffline, subSwr.refresh, sessSwr.refresh]);
 
   useFocusEffect(useCallback(() => {
     if (route.params?.screenTab === "sessions" || route.params?.screenTab === "subjects") {
       setTab(route.params.screenTab);
     }
-    load(false);
-  }, [load, route.params?.screenTab]));
-  React.useEffect(() => {
-    if (syncTick > 0) load(false);
-  }, [syncTick, load]);
+  }, [route.params?.screenTab]));
 
   const saveSubject = async () => {
     if (!sName.trim()) return;
     try {
-      await api("/api/subjects", {
+      const payload = { name: sName.trim(), color: sColor, target_minutes: Number(sTarget) || 300 };
+      const res = await api<{ subject?: any }>("/api/subjects", {
         method: "POST",
-        body: JSON.stringify({ name: sName.trim(), color: sColor, target_minutes: Number(sTarget) || 300 }),
+        body: JSON.stringify(payload),
       });
+      const nextSub = res?.subject || { id: Date.now(), ...payload, total_sec: 0, session_count: 0 };
       setSubjModal(false);
       setSName("");
-      load();
+      subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }));
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to create subject");
     }
@@ -87,27 +67,49 @@ export function TasksSubjectsScreen() {
   const deleteSubject = (id: number, name: string) => {
     Alert.alert(`Delete "${name}"?`, "Sessions stay logged under General.", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => { await api(`/api/subjects/${id}`, { method: "DELETE" }); load(); } },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api(`/api/subjects/${id}`, { method: "DELETE" });
+            subSwr.mutate((prev) => ({
+              subjects: (prev?.subjects || []).filter((s: any) => s.id !== id),
+            }));
+          } catch (e: any) {
+            Alert.alert("Error", e?.message || "Could not delete subject");
+          }
+        },
+      },
     ]);
   };
 
   const saveManualSession = async () => {
     const mins = Math.max(1, parseInt(mMin, 10) || 0);
     try {
-      await api("/api/sessions", {
+      const payload = {
+        subject_id: mSubjId,
+        type: "manual",
+        duration_sec: mins * 60,
+        topic: mTopic.trim(),
+        notes: mNotes.trim(),
+      };
+      const res = await api<{ session?: any }>("/api/sessions", {
         method: "POST",
-        body: JSON.stringify({
-          subject_id: mSubjId,
-          type: "manual",
-          duration_sec: mins * 60,
-          topic: mTopic.trim(),
-          notes: mNotes.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
+      const subj = subjects.find((s) => s.id === mSubjId);
+      const nextSess = res?.session || {
+        id: Date.now(),
+        ...payload,
+        subject_name: subj?.name || null,
+        subject_color: subj?.color || null,
+        started_at: new Date().toISOString(),
+      };
       setSessModal(false);
       setMTopic("");
       setMNotes("");
-      load();
+      sessSwr.mutate((prev) => ({ sessions: [nextSess, ...(prev?.sessions || [])] }));
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save session");
     }
@@ -116,7 +118,20 @@ export function TasksSubjectsScreen() {
   const deleteSession = (id: number) => {
     Alert.alert("Delete session?", "Remove this logged study session?", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => { await api(`/api/sessions/${id}`, { method: "DELETE" }); load(); } },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api(`/api/sessions/${id}`, { method: "DELETE" });
+            sessSwr.mutate((prev) => ({
+              sessions: (prev?.sessions || []).filter((se: any) => se.id !== id),
+            }));
+          } catch (e: any) {
+            Alert.alert("Error", e?.message || "Could not delete session");
+          }
+        },
+      },
     ]);
   };
 
@@ -129,7 +144,7 @@ export function TasksSubjectsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={subSwr.isRefreshing || sessSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         <ScreenHeader
           title="Subjects & Log"
@@ -160,7 +175,7 @@ export function TasksSubjectsScreen() {
                 icon="book-outline"
                 title="No subjects yet"
                 hint="Organize your study time by adding subjects with weekly targets."
-                action={<Btn label="Add Subject" variant="primary" icon={<Ionicons name="add" size={16} color="#fff" />} onPress={() => setSubjModal(true)} />}
+                action={<Btn label="Add Subject" variant="primary" icon={<Ionicons name="add" size={16} color={theme.onAccent} />} onPress={() => setSubjModal(true)} />}
               />
             </Card>
           ) : (
@@ -211,7 +226,7 @@ export function TasksSubjectsScreen() {
               icon="time-outline"
               title="No sessions logged"
               hint="Start a Focus Timer or log a manual session to build your history."
-              action={<Btn label="Log Manual Session" variant="primary" icon={<Ionicons name="add" size={16} color="#fff" />} onPress={() => setSessModal(true)} />}
+              action={<Btn label="Log Manual Session" variant="primary" icon={<Ionicons name="add" size={16} color={theme.onAccent} />} onPress={() => setSessModal(true)} />}
             />
           </Card>
         ) : (

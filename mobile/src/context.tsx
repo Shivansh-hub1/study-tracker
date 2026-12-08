@@ -2,7 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_THEMES, ThemePalette } from "./theme";
-import { api, flushOfflineQueue, getOfflineQueue, getToken, setToken, setUnauthorizedHandler } from "./api";
+import { api, BASE_URL, flushOfflineQueue, getOfflineQueue, getToken, setToken, setUnauthorizedHandler } from "./api";
+import { revalidateSWR, swrStore } from "./swr";
 import { initNotifications, presentAdminNotifications, syncDailyReminderNotification } from "./notifications";
 
 export interface AuthUser {
@@ -176,21 +177,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncOffline = useCallback(async () => {
     const res = await flushOfflineQueue();
     setQueuedCount(res.remaining);
-    if (res.synced > 0) setSyncTick((t) => t + 1);
+    if (res.synced > 0) {
+      swrStore.revalidateActive(true);
+      setSyncTick((t) => t + 1);
+    }
     return res.synced;
   }, []);
 
   const refreshFeatures = useCallback(async () => {
     try {
-      const feat = await api<{ habits: boolean; planner: boolean; smartPlan: boolean }>("/api/features");
-      setFeatures(feat);
-      persistBootCache({ features: feat });
+      const feat = await revalidateSWR<{ habits: boolean; planner: boolean; smartPlan: boolean }>(
+        "features",
+        () => api("/api/features"),
+        { dedupingInterval: 4000, silent: false }
+      );
+      if (feat) {
+        setFeatures(feat);
+        persistBootCache({ features: feat });
+      }
     } catch {}
   }, [persistBootCache]);
 
   const syncServerSettings = useCallback(async () => {
     try {
-      const res = await api<{ settings?: any }>("/api/settings");
+      const res = await revalidateSWR<{ settings?: any }>(
+        "settings",
+        () => api("/api/settings"),
+        { dedupingInterval: 4000, silent: false }
+      );
       const s = res?.settings;
       if (s && (s.monthly_budget || s.currency)) {
         setUiPrefsState((prev) => {
@@ -208,7 +222,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     try {
-      const res = await api<{ notifications: AppNotification[]; unreadCount: number }>("/api/notifications");
+      const res = await revalidateSWR<{ notifications: AppNotification[]; unreadCount: number }>(
+        "notifications",
+        () => api("/api/notifications"),
+        { dedupingInterval: 4000, silent: false }
+      );
+      if (!res) return;
       const list = res.notifications || [];
       const unread = res.unreadCount || 0;
       setNotifications(list);
@@ -224,6 +243,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
       setUnreadCount(0);
       persistBootCache({ unreadCount: 0 });
+      swrStore.mutate<any>("notifications", (prev: any) => ({
+        notifications: (prev?.notifications || []).map((n: any) => ({ ...n, is_read: 1 })),
+        unreadCount: 0,
+      }), { revalidate: false });
     } catch {}
   }, [persistBootCache]);
 
@@ -304,7 +327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           refreshNotifications(),
         ]);
         setBooting(false);
-        setSyncTick((t) => t + 1);
+        swrStore.revalidateActive();
       } else {
         refreshFeatures();
       }
@@ -328,7 +351,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncServerSettings(),
         refreshNotifications(),
         refreshUser(),
-      ]).then(() => setSyncTick((t) => t + 1));
+      ]).then(() => {
+        swrStore.revalidateActive();
+        setSyncTick((t) => t + 1);
+      });
     });
     return () => sub.remove();
   }, [user, queuedCount, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
@@ -376,7 +402,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         booting,
         user,
         theme: APP_THEMES[themeId] || APP_THEMES.amoled,
-        themeId,
+        themeId: APP_THEMES[themeId] ? themeId : "amoled",
         setThemeId,
         flair,
         setFlair,

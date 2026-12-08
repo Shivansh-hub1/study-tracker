@@ -1,13 +1,13 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Alert, TouchableOpacity, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import {
   EXPENSE_CATS, INCOME_CATS, INCOME_SOURCES, PAYMENT_SOURCES, EntryType, summarizeEntries, toExpensesCsv,
 } from "../../../lib/expenses";
 import { useApp } from "../context";
-import { api, peekCache, readCache, writeCache } from "../api";
+import { api } from "../api";
+import { useSWR } from "../swr";
 import { TABULAR } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -49,9 +49,11 @@ function isoDateOffset(daysAgo: number): string {
 
 export function ExpensesScreen() {
   const { theme, uiPrefs, syncServerSettings, syncTick } = useApp();
-  const [entries, setEntries] = useState<any[]>(() => peekCache<any>("expenses")?.expenses || []);
-  const [recurring, setRecurring] = useState<any[]>(() => peekCache<any>("recurring")?.recurring || []);
-  const [loading, setLoading] = useState(() => !peekCache("expenses"));
+  const expSwr = useSWR<{ expenses: any[] }>("expenses", () => api<{ expenses: any[] }>("/api/expenses"), { syncTick });
+  const recSwr = useSWR<{ recurring: any[] }>("recurring", () => api<{ recurring: any[] }>("/api/expenses/recurring"), { syncTick });
+  const entries = expSwr.data?.expenses || [];
+  const recurring = recSwr.data?.recurring || [];
+  const loading = expSwr.isLoading;
   const [view, setView] = useState<"tracker" | "analysis">("tracker");
   const [scope, setScope] = useState<"month" | "all">("month");
 
@@ -86,38 +88,9 @@ export function ExpensesScreen() {
   const [recDueDay, setRecDueDay] = useState("1");
   const [recSaving, setRecSaving] = useState(false);
 
-  React.useEffect(() => {
-    if (peekCache("expenses")) return;
-    Promise.all([readCache<any>("expenses"), readCache<any>("recurring")]).then(([e, r]) => {
-      if (e?.expenses) setEntries(e.expenses);
-      if (r?.recurring) setRecurring(r.recurring);
-      if (e) setLoading(false);
-    });
-  }, []);
-
-  const load = useCallback(async (manual = false) => {
-    if (manual || !peekCache("expenses")) setLoading(true);
-    try {
-      const [expRes, recRes] = await Promise.all([
-        api<{ expenses: any[] }>("/api/expenses"),
-        api<{ recurring: any[] }>("/api/expenses/recurring").catch(() => ({ recurring: [] })),
-      ]);
-      setEntries(expRes.expenses || []);
-      setRecurring(recRes.recurring || []);
-      writeCache("expenses", expRes);
-      writeCache("recurring", recRes);
-      syncServerSettings().catch(() => {});
-    } catch (e: any) {
-      if (manual) Alert.alert("Sync error", e?.message || "Could not load finances");
-    } finally {
-      setLoading(false);
-    }
-  }, [syncServerSettings]);
-
-  useFocusEffect(useCallback(() => { load(false); }, [load]));
-  React.useEffect(() => {
-    if (syncTick > 0) load(false);
-  }, [syncTick, load]);
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([expSwr.refresh(), recSwr.refresh(), syncServerSettings()]);
+  }, [expSwr.refresh, recSwr.refresh, syncServerSettings]);
 
   const openModal = (kind: EntryType, existing?: any) => {
     if (existing) {
@@ -197,8 +170,21 @@ export function ExpensesScreen() {
           `Saved "${payload.title}", but server returned type "${res.expense.type || "unknown"}". Please refresh once deployment finishes.`
         );
       }
+      const nextEntry = res?.expense || {
+        ...payload,
+        id: editingId || Date.now(),
+        created_at: new Date().toISOString(),
+      };
       setModalOpen(false);
-      await load();
+      expSwr.mutate((prev) => {
+        const list = prev?.expenses || [];
+        return {
+          ...prev,
+          expenses: editingId
+            ? list.map((x: any) => (x.id === editingId ? { ...x, ...nextEntry } : x))
+            : [nextEntry, ...list],
+        };
+      });
     } catch (e: any) {
       Alert.alert("Save failed", e?.message || "Could not save transaction");
     } finally {
@@ -214,21 +200,23 @@ export function ExpensesScreen() {
     }
     setRecSaving(true);
     try {
-      await api("/api/expenses/recurring", {
+      const billPayload = {
+        title: recTitle.trim(),
+        amount: num,
+        source: recSource.trim() || "UPI",
+        category: recCategory,
+        cadence: "monthly",
+        due_day: Math.min(28, Math.max(1, Number(recDueDay) || 1)),
+      };
+      const res = await api<{ recurring?: any }>("/api/expenses/recurring", {
         method: "POST",
-        body: JSON.stringify({
-          title: recTitle.trim(),
-          amount: num,
-          source: recSource.trim() || "UPI",
-          category: recCategory,
-          cadence: "monthly",
-          due_day: Math.min(28, Math.max(1, Number(recDueDay) || 1)),
-        }),
+        body: JSON.stringify(billPayload),
       });
       setRecOpen(false);
       setRecTitle("");
       setRecAmount("");
-      await load();
+      const createdBill = res?.recurring || { id: Date.now(), ...billPayload, last_logged_at: null };
+      recSwr.mutate((prev) => ({ ...prev, recurring: [createdBill, ...(prev?.recurring || [])] }));
     } catch (e: any) {
       Alert.alert("Save failed", e?.message || "Could not add recurring bill");
     } finally {
@@ -238,11 +226,28 @@ export function ExpensesScreen() {
 
   const logRecurring = async (bill: any) => {
     try {
-      await api("/api/expenses/recurring", {
+      const today = isoDateOffset(0);
+      const res = await api<{ expense?: any }>("/api/expenses/recurring", {
         method: "POST",
-        body: JSON.stringify({ action: "log", id: bill.id, spent_at: isoDateOffset(0) }),
+        body: JSON.stringify({ action: "log", id: bill.id, spent_at: today }),
       });
-      await load();
+      const logged = res?.expense || {
+        id: Date.now(),
+        type: "expense",
+        title: bill.title,
+        amount: bill.amount,
+        category: bill.category || "Subscriptions",
+        source: bill.source || "UPI",
+        to_source: "",
+        spent_at: today,
+        notes: "",
+        created_at: new Date().toISOString(),
+      };
+      expSwr.mutate((prev) => ({ ...prev, expenses: [logged, ...(prev?.expenses || [])] }));
+      recSwr.mutate((prev) => ({
+        ...prev,
+        recurring: (prev?.recurring || []).map((r: any) => (r.id === bill.id ? { ...r, last_logged_at: today } : r)),
+      }));
     } catch (e: any) {
       Alert.alert("Failed to log", e?.message || "Could not log recurring bill");
     }
@@ -257,7 +262,10 @@ export function ExpensesScreen() {
         onPress: async () => {
           try {
             await api(`/api/expenses/recurring/${bill.id}`, { method: "DELETE" });
-            await load();
+            recSwr.mutate((prev) => ({
+              ...prev,
+              recurring: (prev?.recurring || []).filter((x: any) => x.id !== bill.id),
+            }));
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Could not remove recurring bill");
           }
@@ -280,7 +288,10 @@ export function ExpensesScreen() {
           onPress: async () => {
             try {
               await api(`/api/expenses/${item.id}`, { method: "DELETE" });
-              await load();
+              expSwr.mutate((prev) => ({
+                ...prev,
+                expenses: (prev?.expenses || []).filter((x: any) => x.id !== item.id),
+              }));
             } catch (e: any) {
               Alert.alert("Delete failed", e?.message || "Could not delete entry");
             }
@@ -435,7 +446,7 @@ export function ExpensesScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
         contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={expSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         <ScreenHeader left={<FocusLogo size={30} />} title="Expense Tracker" subtitle="Add money & expenses by source" />
 

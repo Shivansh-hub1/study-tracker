@@ -37,7 +37,9 @@
    Do instead: map `byType` by `.type` (e.g. `new Map(...)`) rather than indexing `byType[modeKey]`.
 7. **[2026-12-06] Offset-shifted `Date` values (`Date.now() + offsetMin * 60000`) break when calling `.getDate()`/`.setDate()`, and `deleteUserCascade` misses new tables**
    Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and update `deleteUserCascade` whenever adding a SQL user table.
+8. **[2026-12-08] Mobile `AbortController` / OkHttp surfaces `"Fetch request has been canceled"` on transient cancellations and awaiting `load()` after mutations fakes save failures**
+   Do instead: deduplicate in-flight `GET`s with 1 safe retry on transient errors (`isTransientFetchError`), keep SWR stale cache intact on `POST`/`PATCH`/`DELETE` (`mutateSWR`), and trigger non-blocking background revalidation.
 
 ## User Directives
-1. **[2026-11-30] Follow Ponytail simplicity and preserve compatibility across all 22 themes**
-   Do instead: reuse existing CSS tokens (`--surface`, `--border`, `--accent`, `--shadow`, `--glow`), `Providers.tsx`, and `AppShell.tsx` without adding dependencies or duplicating navigation definitions.
+1. **[2026-12-08] Follow Ponytail simplicity and preserve contrast across all active web/mobile themes (including high-contrast monochrome Resend)**
+   Do instead: reuse existing tokens (`theme.onAccent`, `theme.accentText`, `--accent`), never hardcode `#fff` inside primary buttons/icons, and keep deps minimal.

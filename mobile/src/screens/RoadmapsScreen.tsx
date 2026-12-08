@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, peekCache, readCache, writeCache } from "../api";
+import { api } from "../api";
+import { useSWR } from "../swr";
 import { fmtMinutes, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, EmptyState, ProgressBar, ScreenHeader, SegmentedControl } from "../ui";
 
@@ -13,40 +13,17 @@ type Tab = "dsa" | "webdev";
 export function RoadmapsScreen() {
   const { theme, syncTick } = useApp();
   const [tab, setTab] = useState<Tab>("dsa");
-  const [dsa, setDsa] = useState<any>(() => peekCache("dsa"));
-  const [web, setWeb] = useState<any>(() => peekCache("webdev"));
-  const [loading, setLoading] = useState(() => !peekCache("dsa"));
+  const dsaSwr = useSWR<any>("dsa", () => api("/api/dsa"), { syncTick });
+  const webSwr = useSWR<any>("webdev", () => api("/api/webdev"), { syncTick });
+  const dsa = dsaSwr.data;
+  const web = webSwr.data;
+  const loading = dsaSwr.isLoading;
   const [q, setQ] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (peekCache("dsa") && peekCache("webdev")) return;
-    Promise.all([readCache("dsa"), readCache("webdev")]).then(([d, w]) => {
-      if (d) setDsa(d);
-      if (w) setWeb(w);
-      if (d || w) setLoading(false);
-    });
-  }, []);
-
-  const load = useCallback(async (manual = false) => {
-    if (manual || !peekCache("dsa")) setLoading(true);
-    try {
-      const [d, w] = await Promise.all([api("/api/dsa"), api("/api/webdev")]);
-      setDsa(d);
-      setWeb(w);
-      writeCache("dsa", d);
-      writeCache("webdev", w);
-    } catch (e: any) {
-      if (manual) Alert.alert("Sync error", e?.message || "Could not load roadmaps");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { load(false); }, [load]));
-  React.useEffect(() => {
-    if (syncTick > 0) load(false);
-  }, [syncTick, load]);
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([dsaSwr.refresh(), webSwr.refresh()]);
+  }, [dsaSwr.refresh, webSwr.refresh]);
 
   const activeData = tab === "webdev" ? web : dsa;
   const endpoint = tab === "webdev" ? "/api/webdev" : "/api/dsa";
@@ -54,8 +31,8 @@ export function RoadmapsScreen() {
   const updateTopic = async (ep: string, body: any) => {
     try {
       const res = await api(ep, { method: "PATCH", body: JSON.stringify(body) });
-      if (ep === "/api/dsa") { setDsa(res); writeCache("dsa", res); }
-      else { setWeb(res); writeCache("webdev", res); }
+      if (ep === "/api/dsa") dsaSwr.mutate(res, { revalidate: false });
+      else webSwr.mutate(res, { revalidate: false });
     } catch (e: any) {
       Alert.alert("Update failed", e?.message || "Could not update");
     }
@@ -64,8 +41,8 @@ export function RoadmapsScreen() {
   const postAction = async (ep: string, body: any) => {
     try {
       const res = await api(ep, { method: "POST", body: JSON.stringify(body) });
-      if (ep === "/api/dsa") { setDsa(res); writeCache("dsa", res); }
-      else { setWeb(res); writeCache("webdev", res); }
+      if (ep === "/api/dsa") dsaSwr.mutate(res, { revalidate: false });
+      else webSwr.mutate(res, { revalidate: false });
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Action failed");
     }
@@ -181,7 +158,7 @@ export function RoadmapsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={dsaSwr.isRefreshing || webSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         <ScreenHeader title="Roadmaps" subtitle="Structured DSA & WebDev tracks" />
         <SegmentedControl

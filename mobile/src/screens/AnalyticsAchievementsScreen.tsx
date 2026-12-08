@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, Alert, TouchableOpacity } from "react-native";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { BADGES } from "../../../lib/achievements";
 import { useApp } from "../context";
-import { api, peekCache, readCache, tzOffsetMin, writeCache } from "../api";
+import { api, tzOffsetMin } from "../api";
+import { useSWR } from "../swr";
 import { fmtMinutes, TABULAR } from "../theme";
 import {
   BadgePill, Btn, Card, Chip, EmptyState, ProgressBar, SectionTitle, SegmentedControl, StatTile,
@@ -37,55 +38,33 @@ export function AnalyticsScreen() {
   const [selWeekIdx, setSelWeekIdx] = useState<number>(11);
   const [selHour, setSelHour] = useState<number | null>(null);
 
-  const [stats, setStats] = useState<any>(() => peekCache<any>("stats")?.stats || null);
-  const [dailyTarget, setDailyTarget] = useState<number>(() => peekCache<any>("settings")?.settings?.daily_target_min || 120);
-  const [goals, setGoals] = useState<any[]>(() => peekCache<any>("goals")?.goals || []);
-  const [dsa, setDsa] = useState<any>(() => peekCache("dsa"));
-  const [web, setWeb] = useState<any>(() => peekCache("webdev"));
-  const [unlockYear, setUnlockYear] = useState<boolean>(() => Boolean((peekCache<any>("shop")?.items || []).some((i: any) => i.key === "unlock_year" && i.owned)));
-  const [loading, setLoading] = useState(() => !peekCache("stats"));
+  const off = tzOffsetMin();
+  const statsSwr = useSWR<any>(`stats_${off}`, () => api(`/api/stats?offset=${off}`), { syncTick });
+  const settingsSwr = useSWR<any>("settings", () => api("/api/settings"), { syncTick });
+  const goalsSwr = useSWR<{ goals?: any[] }>("goals", () => api("/api/goals"), { syncTick });
+  const dsaSwr = useSWR<any>("dsa", () => api("/api/dsa"), { syncTick });
+  const webSwr = useSWR<any>("webdev", () => api("/api/webdev"), { syncTick });
+  const shopSwr = useSWR<any>("shop", () => api("/api/shop"), { syncTick });
 
-  React.useEffect(() => {
-    if (peekCache("stats")) return;
-    Promise.all([readCache<any>("stats"), readCache<any>("dsa"), readCache<any>("webdev")]).then(([st, d, w]) => {
-      if (st?.stats) { setStats(st.stats); setLoading(false); }
-      if (d) setDsa(d);
-      if (w) setWeb(w);
-    });
-  }, []);
+  const stats = statsSwr.data?.stats || null;
+  const dailyTarget = Number(settingsSwr.data?.settings?.daily_target_min || 120);
+  const goals: any[] = goalsSwr.data?.goals || [];
+  const dsa = dsaSwr.data;
+  const web = webSwr.data;
+  const unlockYear = Boolean((shopSwr.data?.items || []).some((i: any) => i.key === "unlock_year" && i.owned));
+  const loading = statsSwr.isLoading;
 
-  const load = useCallback(async (manual = false) => {
-    if (manual || !peekCache("stats")) setLoading(true);
-    try {
-      await syncOffline();
-      const off = tzOffsetMin();
-      const [stRes, seRes, gRes, dRes, wRes, shRes] = await Promise.all([
-        api(`/api/stats?offset=${off}`),
-        api("/api/settings").catch(() => null),
-        api("/api/goals").catch(() => null),
-        api("/api/dsa").catch(() => null),
-        api("/api/webdev").catch(() => null),
-        api("/api/shop").catch(() => null),
-      ]);
-      setStats(stRes.stats);
-      writeCache("stats", stRes);
-      if (seRes?.settings?.daily_target_min) { setDailyTarget(Number(seRes.settings.daily_target_min)); writeCache("settings", seRes); }
-      if (gRes?.goals) { setGoals(gRes.goals); writeCache("goals", gRes); }
-      if (dRes) { setDsa(dRes); writeCache("dsa", dRes); }
-      if (wRes) { setWeb(wRes); writeCache("webdev", wRes); }
-      if (shRes) writeCache("shop", shRes);
-      setUnlockYear(Boolean((shRes?.items || []).some((i: any) => i.key === "unlock_year" && i.owned)));
-    } catch (e: any) {
-      if (manual) Alert.alert("Sync error", e?.message || "Could not load analytics");
-    } finally {
-      setLoading(false);
-    }
-  }, [syncOffline]);
-
-  useFocusEffect(useCallback(() => { load(false); }, [load]));
-  React.useEffect(() => {
-    if (syncTick > 0) load(false);
-  }, [syncTick, load]);
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([
+      syncOffline(),
+      statsSwr.refresh(),
+      settingsSwr.refresh(),
+      goalsSwr.refresh(),
+      dsaSwr.refresh(),
+      webSwr.refresh(),
+      shopSwr.refresh(),
+    ]);
+  }, [syncOffline, statsSwr.refresh, settingsSwr.refresh, goalsSwr.refresh, dsaSwr.refresh, webSwr.refresh, shopSwr.refresh]);
 
   const derived = useMemo(() => {
     const daily: Array<{ date: string; minutes: number; sessions: number }> = stats?.daily || [];
@@ -148,7 +127,7 @@ export function AnalyticsScreen() {
         onPress: async () => {
           try {
             await api(`/api/transfer?offset=${tzOffsetMin()}`, { method: "POST", body: JSON.stringify({ fromDay, toDay }) });
-            load();
+            statsSwr.mutate((prev: any) => prev);
           } catch (e: any) { Alert.alert("Error", e?.message || "Transfer failed"); }
         },
       },
@@ -176,7 +155,7 @@ export function AnalyticsScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 40 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={statsSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
     >
       <SegmentedControl
         value={tab}
@@ -576,23 +555,11 @@ export function AnalyticsScreen() {
 const BADGE_CATS = ["all", "sessions", "streak", "hours", "level", "focus", "consistency", "time", "subjects"];
 
 export function AchievementsScreen() {
-  const { theme } = useApp();
-  const [stats, setStats] = useState<any>(() => peekCache<any>("stats")?.stats || null);
+  const { theme, syncTick } = useApp();
   const [cat, setCat] = useState("all");
-  const [loading, setLoading] = useState(() => !peekCache("stats"));
-
-  const load = useCallback(async (manual = false) => {
-    if (manual || !peekCache("stats")) setLoading(true);
-    try {
-      const res = await api(`/api/stats?offset=${tzOffsetMin()}`);
-      setStats(res.stats);
-      writeCache("stats", res);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { load(false); }, [load]));
+  const off = tzOffsetMin();
+  const statsSwr = useSWR<any>(`stats_${off}`, () => api(`/api/stats?offset=${off}`), { syncTick });
+  const stats = statsSwr.data?.stats || null;
 
   const unlockedCount = stats ? BADGES.filter((b) => b.test(stats)).length : 0;
   const shown = BADGES.filter((b) => cat === "all" || b.category === cat);
@@ -601,7 +568,7 @@ export function AchievementsScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={statsSwr.isRefreshing} onRefresh={statsSwr.refresh} tintColor={theme.accent} />}
     >
       <Card elevated>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>

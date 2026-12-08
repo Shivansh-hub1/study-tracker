@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TextInput, Switch, Alert, TouchableOpacity } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
+import { useSWR } from "../swr";
 import { fmtMinutes, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
@@ -20,11 +20,14 @@ const EMAIL_TEMPLATES = [
 ] as const;
 
 export function AdminScreen() {
-  const { theme, user, refreshFeatures } = useApp();
-  const [users, setUsers] = useState<any[]>([]);
-  const [flags, setFlags] = useState({ smartPlan: true, habits: false, planner: false });
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
+  const { theme, user, refreshFeatures, syncTick } = useApp();
+  const isAdmin = user?.role === "admin";
+  const usersSwr = useSWR<{ users: any[] }>(isAdmin ? "admin_users" : null, () => api("/api/admin/users"), { syncTick });
+  const flagsSwr = useSWR<any>(isAdmin ? "admin_flags" : null, () => api("/api/admin/settings"), { syncTick });
+  const users = usersSwr.data?.users || [];
+  const flags = flagsSwr.data || { smartPlan: true, habits: false, planner: false };
+  const loading = usersSwr.isLoading;
+  const err = usersSwr.error;
   const [q, setQ] = useState("");
 
   const [viewData, setViewData] = useState<any | null>(null);
@@ -44,29 +47,17 @@ export function AdminScreen() {
   const [mPreview, setMPreview] = useState<{ subject: string; text?: string; to?: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr(null);
-    try {
-      const [uRes, fRes] = await Promise.all([api("/api/admin/users"), api("/api/admin/settings")]);
-      setUsers(uRes.users || []);
-      setFlags(fRes);
-    } catch (e: any) {
-      setErr(e?.message || "Admins only");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([usersSwr.refresh(), flagsSwr.refresh()]);
+  }, [usersSwr.refresh, flagsSwr.refresh]);
 
   const toggleFlag = async (feature: "smartPlan" | "habits" | "planner", value: boolean) => {
-    setFlags((prev) => ({ ...prev, [feature]: value }));
+    flagsSwr.mutate((prev: any) => ({ ...(prev || { smartPlan: true, habits: false, planner: false }), [feature]: value }), { revalidate: false });
     try {
       await api("/api/admin/settings", { method: "POST", body: JSON.stringify({ feature, value }) });
-      await refreshFeatures();
+      refreshFeatures().catch(() => {});
     } catch (e: any) {
-      setFlags((prev) => ({ ...prev, [feature]: !value }));
+      flagsSwr.mutate((prev: any) => ({ ...(prev || { smartPlan: true, habits: false, planner: false }), [feature]: !value }), { revalidate: false });
       Alert.alert("Error", e?.message || "Could not update feature toggle");
     }
   };
@@ -105,7 +96,9 @@ export function AdminScreen() {
           emailsOptOut: eOptOut,
         }),
       });
-      setUsers((prev) => prev.map((x) => (x.id === editUser.id ? { ...x, ...updated } : x)));
+      usersSwr.mutate((prev) => ({
+        users: (prev?.users || []).map((x: any) => (x.id === editUser.id ? { ...x, ...updated } : x)),
+      }));
       setEditUser(null);
       Alert.alert("Saved", `${updated.name} updated.`);
     } catch (e: any) {
@@ -164,7 +157,9 @@ export function AdminScreen() {
         onPress: async () => {
           try {
             await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
-            setUsers((prev) => prev.filter((x) => x.id !== u.id));
+            usersSwr.mutate((prev) => ({
+              users: (prev?.users || []).filter((x: any) => x.id !== u.id),
+            }));
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Could not delete user");
           }
@@ -201,7 +196,7 @@ export function AdminScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 36 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={theme.accent} />}
+      refreshControl={<RefreshControl refreshing={usersSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
     >
       <View style={{ flexDirection: "row", gap: 10 }}>
         <StatTile label="USERS" value={String(users.length)} sub={`${activeToday} active 24h`} icon="people" color={theme.accent} />

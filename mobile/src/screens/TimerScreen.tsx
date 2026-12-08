@@ -6,7 +6,8 @@ import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, OfflineSessionPayload, peekCache, queueSessionOffline, readCache, writeCache } from "../api";
+import { api, isTransientFetchError, OfflineSessionPayload, peekCache, queueSessionOffline } from "../api";
+import { useSWR } from "../swr";
 import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
@@ -20,7 +21,10 @@ export function TimerScreen() {
   const { theme, uiPrefs, queuedCount, refreshQueued, syncTick } = useApp();
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  const [subjects, setSubjects] = useState<any[]>(() => peekCache<any>("subjects")?.subjects || []);
+  const subjectsSwr = useSWR<{ subjects: any[] }>("subjects", () => api("/api/subjects"), { syncTick });
+  const settingsSwr = useSWR<{ settings?: any }>("settings", () => api("/api/settings"), { syncTick });
+  const shopSwr = useSWR<{ items?: any[] }>("shop", () => api("/api/shop"), { syncTick });
+  const subjects = subjectsSwr.data?.subjects || [];
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [topic, setTopic] = useState("");
   const [notes, setNotes] = useState("");
@@ -87,57 +91,31 @@ export function TimerScreen() {
   }, [running, uiPrefs.animations, pulseAnim]);
 
   useEffect(() => {
-    if (!peekCache("subjects")) {
-      readCache<any>("subjects").then((su) => { if (su?.subjects) setSubjects(su.subjects); });
+    const s = settingsSwr.data?.settings;
+    if (s) {
+      const cfg = {
+        work: s.pomo_work || 25,
+        short: s.pomo_short || 5,
+        long: s.pomo_long || 15,
+        rounds: s.pomo_rounds || 4,
+        autoNext: s.auto_next === 1,
+      };
+      setPomoCfg(cfg);
+      if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
     }
-    if (!peekCache("settings")) {
-      readCache<any>("settings").then((se) => {
-        const s = se?.settings;
-        if (s) {
-          setPomoCfg({
-            work: s.pomo_work || 25,
-            short: s.pomo_short || 5,
-            long: s.pomo_long || 15,
-            rounds: s.pomo_rounds || 4,
-            autoNext: s.auto_next === 1,
-          });
-        }
-      });
-    }
-  }, []);
+  }, [settingsSwr.data, running, mode, phase]);
 
-  const syncTimerMeta = useCallback(() => {
-    Promise.all([api("/api/subjects"), api("/api/settings"), api("/api/shop").catch(() => null)]).then(([su, se, sh]) => {
-      setSubjects(su.subjects || []);
-      writeCache("subjects", su);
-      const s = se?.settings;
-      if (s) {
-        writeCache("settings", se);
-        const cfg = {
-          work: s.pomo_work || 25,
-          short: s.pomo_short || 5,
-          long: s.pomo_long || 15,
-          rounds: s.pomo_rounds || 4,
-          autoNext: s.auto_next === 1,
-        };
-        setPomoCfg(cfg);
-        if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
-      }
-      setHasConfetti(Boolean((sh?.items || []).some((i: any) => i.key === "confetti" && i.owned)));
-    }).catch(() => {});
-  }, [running, mode, phase]);
+  useEffect(() => {
+    setHasConfetti(Boolean((shopSwr.data?.items || []).some((i: any) => i.key === "confetti" && i.owned)));
+  }, [shopSwr.data]);
 
   useFocusEffect(
     useCallback(() => {
       if (route.params?.presetSubjectId !== undefined) {
         setSubjectId(route.params.presetSubjectId);
       }
-      syncTimerMeta();
-    }, [route.params?.presetSubjectId, syncTimerMeta])
+    }, [route.params?.presetSubjectId])
   );
-  useEffect(() => {
-    if (syncTick > 0) syncTimerMeta();
-  }, [syncTick, syncTimerMeta]);
 
   const phaseDuration = useCallback((p: Phase) => {
     return (p === "work" ? pomoCfg.work : p === "short" ? pomoCfg.short : pomoCfg.long) * 60;
@@ -295,7 +273,7 @@ export function TimerScreen() {
       setNotes("");
       if (!overrideSec) resetTimer();
     } catch (e: any) {
-      if (/Network|fetch|5\d\d|timeout/i.test(e?.message || "")) {
+      if (isTransientFetchError(e) || /5\d\d|interrupted/i.test(e?.message || "")) {
         await queueSessionOffline(payload);
         await refreshQueued();
         Alert.alert("Saved Offline", "No connection — queued locally and will auto-sync later.");

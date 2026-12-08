@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from "react";
 import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, peekCache, readCache, tzOffsetMin, writeCache } from "../api";
+import { api, tzOffsetMin } from "../api";
+import { useSWR } from "../swr";
 import { fmtMinutes, getFlairIconName, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -24,11 +25,6 @@ export function DashboardScreen() {
     theme, user, flair, uiPrefs, queuedCount, syncOffline, syncTick,
     notifications, unreadCount, refreshNotifications, markNotificationsRead,
   } = useApp();
-  const [dash, setDash] = useState<any>(() => peekCache("dash"));
-  const [smart, setSmart] = useState<any>(() => peekCache("smartplan"));
-  const [dailyTargetMin, setDailyTargetMin] = useState<number>(() => peekCache<any>("settings")?.settings?.daily_target_min || 120);
-  const [loading, setLoading] = useState(() => !peekCache("dash"));
-  const [syncErr, setSyncErr] = useState(false);
   const [freezeBusy, setFreezeBusy] = useState(false);
 
   const [notifModal, setNotifModal] = useState(false);
@@ -38,50 +34,25 @@ export function DashboardScreen() {
   const [gTarget, setGTarget] = useState("120");
   const [gBusy, setGBusy] = useState(false);
 
-  React.useEffect(() => {
-    if (peekCache("dash")) return;
-    Promise.all([readCache("dash"), readCache("smartplan"), readCache<any>("settings")]).then(([d, sp, se]) => {
-      if (d) setDash(d);
-      if (sp) setSmart(sp);
-      if (se?.settings?.daily_target_min) setDailyTargetMin(Number(se.settings.daily_target_min));
-      if (d) setLoading(false);
-    });
-  }, []);
+  const off = tzOffsetMin();
+  const dashSwr = useSWR<any>(`dash_${off}`, () => api(`/api/dashboard?offset=${off}`), { syncTick });
+  const smartSwr = useSWR<any>(`smartplan_${off}`, () => api(`/api/smart-plan?offset=${off}`), { syncTick });
+  const settingsSwr = useSWR<any>("settings", () => api("/api/settings"), { syncTick });
 
-  const load = useCallback(async (manual = false) => {
-    if (manual || !peekCache("dash")) setLoading(true);
-    try {
-      await syncOffline();
-      const off = tzOffsetMin();
-      const [d, sp, se] = await Promise.all([
-        api(`/api/dashboard?offset=${off}`),
-        api(`/api/smart-plan?offset=${off}`).catch(() => null),
-        api("/api/settings").catch(() => null),
-        refreshNotifications(),
-      ]);
-      setDash(d);
-      writeCache("dash", d);
-      if (sp) {
-        setSmart(sp);
-        writeCache("smartplan", sp);
-      }
-      if (se?.settings?.daily_target_min) {
-        setDailyTargetMin(Number(se.settings.daily_target_min));
-        writeCache("settings", se);
-      }
-      setSyncErr(false);
-    } catch (e: any) {
-      setSyncErr(true);
-      if (manual) Alert.alert("Sync error", e?.message || "Could not load dashboard");
-    } finally {
-      setLoading(false);
-    }
-  }, [refreshNotifications, syncOffline]);
+  const dash = dashSwr.data;
+  const smart = smartSwr.data;
+  const dailyTargetMin = Number(settingsSwr.data?.settings?.daily_target_min || 120);
+  const syncErr = Boolean(dashSwr.error && dash);
 
-  useFocusEffect(useCallback(() => { load(false); }, [load]));
-  React.useEffect(() => {
-    if (syncTick > 0) load(false);
-  }, [syncTick, load]);
+  const onRefresh = useCallback(async () => {
+    await Promise.allSettled([
+      syncOffline(),
+      dashSwr.refresh(),
+      smartSwr.refresh(),
+      settingsSwr.refresh(),
+      refreshNotifications(),
+    ]);
+  }, [syncOffline, dashSwr.refresh, smartSwr.refresh, settingsSwr.refresh, refreshNotifications]);
 
   const toggleFreeze = async () => {
     if (!dash) return;
@@ -91,8 +62,9 @@ export function DashboardScreen() {
         method: "POST",
         body: JSON.stringify({ action: dash.frozenToday ? "unfreeze" : "freeze" }),
       });
-      setDash((prev: any) => ({ ...prev, stock: res.stock, frozenToday: res.frozenToday }));
-      await load();
+      dashSwr.mutate((prev: any) =>
+        prev ? { ...prev, stock: res.stock, frozenToday: res.frozenToday } : prev
+      );
     } catch (e: any) {
       Alert.alert("Streak Freeze", e?.message || "Cannot update freeze");
     } finally {
@@ -104,13 +76,16 @@ export function DashboardScreen() {
     if (!gTitle.trim() || !(Number(gTarget) > 0)) return;
     setGBusy(true);
     try {
-      await api("/api/goals", {
+      const res = await api<{ goal?: any }>("/api/goals", {
         method: "POST",
         body: JSON.stringify({ title: gTitle.trim(), kind: gKind, target: Number(gTarget) }),
       });
+      const created = res?.goal || { id: Date.now(), title: gTitle.trim(), kind: gKind, target: Number(gTarget) };
       setGoalModal(false);
       setGTitle("");
-      await load();
+      dashSwr.mutate((prev: any) =>
+        prev ? { ...prev, goals: [created, ...(prev.goals || [])] } : prev
+      );
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to add goal");
     } finally {
@@ -121,7 +96,20 @@ export function DashboardScreen() {
   const deleteGoal = (id: number) => {
     Alert.alert("Delete goal?", "Remove this target?", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => { await api(`/api/goals/${id}`, { method: "DELETE" }); load(); } },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api(`/api/goals/${id}`, { method: "DELETE" });
+            dashSwr.mutate((prev: any) =>
+              prev ? { ...prev, goals: (prev.goals || []).filter((g: any) => g.id !== id) } : prev
+            );
+          } catch (e: any) {
+            Alert.alert("Error", e?.message || "Failed to delete goal");
+          }
+        },
+      },
     ]);
   };
 
@@ -141,7 +129,7 @@ export function DashboardScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 13, paddingBottom: 32 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(true)} tintColor={theme.accent} />}
+        refreshControl={<RefreshControl refreshing={dashSwr.isRefreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         {syncErr && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: `${theme.warn}18`, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: `${theme.warn}44` }}>
@@ -220,7 +208,7 @@ export function DashboardScreen() {
                 onPress={async () => {
                   const n = await syncOffline();
                   Alert.alert("Synced", `Uploaded ${n} session(s).`);
-                  load();
+                  onRefresh();
                 }}
                 style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
               />

@@ -5,12 +5,30 @@ export const BASE_URL = "https://studytracker.newtonsir869.workers.dev";
 const TOKEN_KEY = "ff_auth_token";
 const QUEUE_KEY = "ff_offline_sessions";
 const CACHE_PREFIX = "ff_swr_";
-const REQUEST_TIMEOUT_MS = 12000;
+const REQUEST_TIMEOUT_MS = 20000;
 
 let memToken: string | null | undefined = undefined;
 let onUnauthorized: (() => void) | null = null;
 const memCache = new Map<string, any>();
+const inflightGets = new Map<string, Promise<any>>();
 let activeFlush: Promise<{ synced: number; remaining: number }> | null = null;
+let cacheInvalidator: ((prefixes: string[]) => void) | null = null;
+let cacheResetHandler: (() => void) | null = null;
+
+export function setCacheInvalidator(fn: (prefixes: string[]) => void) {
+  cacheInvalidator = fn;
+}
+
+export function setCacheResetHandler(fn: () => void) {
+  cacheResetHandler = fn;
+}
+
+export function isTransientFetchError(err: any): boolean {
+  if (!err) return false;
+  if (err?.name === "AbortError") return true;
+  const msg = String(err?.message || err || "");
+  return /cancel|aborted|abort|timed out|timeout|network request failed|failed to fetch|load failed|socket|econnreset/i.test(msg);
+}
 
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -24,6 +42,8 @@ export async function getToken(): Promise<string | null> {
 
 export async function clearAllCache(): Promise<void> {
   memCache.clear();
+  inflightGets.clear();
+  cacheResetHandler?.();
   try {
     const keys = await AsyncStorage.getAllKeys();
     const cacheKeys = keys.filter((k) => k.startsWith(CACHE_PREFIX) || k === "ff_boot_v1");
@@ -33,6 +53,7 @@ export async function clearAllCache(): Promise<void> {
 
 export async function setToken(token: string | null): Promise<void> {
   memToken = token;
+  inflightGets.clear();
   if (token) {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
   } else {
@@ -82,36 +103,51 @@ export function invalidateCache(...prefixes: string[]): void {
 }
 
 function invalidateForMutation(path: string) {
-  if (path.startsWith("/api/sessions")) invalidateCache("dash", "stats", "sessions", "subjects", "dsa", "webdev", "shop", "smartplan", "streak");
-  else if (path.startsWith("/api/subjects")) invalidateCache("subjects", "dash", "stats", "smartplan", "sessions");
-  else if (path.startsWith("/api/goals")) invalidateCache("dash", "goals", "stats");
-  else if (path.startsWith("/api/streak")) invalidateCache("dash", "stats", "streak");
-  else if (path.startsWith("/api/expenses")) invalidateCache("expenses", "recurring");
-  else if (path.startsWith("/api/dsa")) invalidateCache("dsa", "stats", "dash");
-  else if (path.startsWith("/api/webdev")) invalidateCache("webdev", "stats", "dash");
-  else if (path.startsWith("/api/shop")) invalidateCache("shop", "dash", "stats", "streak");
-  else if (path.startsWith("/api/settings")) invalidateCache("settings", "dash", "smartplan");
-  else if (path.startsWith("/api/habits")) invalidateCache("habits", "dash");
-  else if (path.startsWith("/api/planner")) invalidateCache("planner", "dash");
-  else if (path.startsWith("/api/notifications")) invalidateCache("notifications");
-  else if (path.startsWith("/api/dpdp")) invalidateCache("dpdp");
+  let prefixes: string[] = [];
+  if (path.startsWith("/api/sessions")) prefixes = ["dash", "stats", "sessions", "subjects", "dsa", "webdev", "shop", "smartplan", "streak"];
+  else if (path.startsWith("/api/subjects")) prefixes = ["subjects", "dash", "stats", "smartplan", "sessions", "timetables"];
+  else if (path.startsWith("/api/timetables")) prefixes = ["timetables"];
+  else if (path.startsWith("/api/goals")) prefixes = ["dash", "goals", "stats"];
+  else if (path.startsWith("/api/streak") || path.startsWith("/api/transfer")) prefixes = ["dash", "stats", "streak"];
+  else if (path.startsWith("/api/expenses/recurring")) prefixes = ["recurring", "expenses"];
+  else if (path.startsWith("/api/expenses")) prefixes = ["expenses", "recurring"];
+  else if (path.startsWith("/api/dsa")) prefixes = ["dsa", "stats", "dash"];
+  else if (path.startsWith("/api/webdev")) prefixes = ["webdev", "stats", "dash"];
+  else if (path.startsWith("/api/shop")) prefixes = ["shop", "dash", "stats", "streak"];
+  else if (path.startsWith("/api/settings") || path.startsWith("/api/account")) prefixes = ["settings", "dash", "smartplan"];
+  else if (path.startsWith("/api/habits")) prefixes = ["habits", "dash"];
+  else if (path.startsWith("/api/planner")) prefixes = ["planner", "dash"];
+  else if (path.startsWith("/api/notifications")) prefixes = ["notifications"];
+  else if (path.startsWith("/api/dpdp")) prefixes = ["dpdp"];
+  else if (path.startsWith("/api/admin/settings")) prefixes = ["admin", "features", "smartplan"];
+  else if (path.startsWith("/api/admin")) prefixes = ["admin"];
+  if (prefixes.length) cacheInvalidator?.(prefixes);
 }
 
 export function tzOffsetMin(): number {
   return -new Date().getTimezoneOffset();
 }
 
-export async function api<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+async function execApiRequest<T>(
+  path: string,
+  opts: RequestInit,
+  method: string,
+  retriesLeft: number
+): Promise<T> {
   const token = await getToken();
   const headers: Record<string, string> = {
+    Accept: "application/json",
     "Content-Type": "application/json",
     ...(opts.headers as Record<string, string>),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const method = (opts.method || "GET").toUpperCase();
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+  const controller = !opts.signal && typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timedOut = false;
+  const timer = controller ? setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS) : null;
 
   let res: Response;
   try {
@@ -122,10 +158,24 @@ export async function api<T = any>(path: string, opts: RequestInit = {}): Promis
     });
   } catch (err: any) {
     if (timer) clearTimeout(timer);
-    if (err?.name === "AbortError") throw new Error("Request timed out — check your internet connection");
+    if (!opts.signal?.aborted && method === "GET" && retriesLeft > 0 && isTransientFetchError(err)) {
+      await new Promise((r) => setTimeout(r, 220));
+      return execApiRequest<T>(path, opts, method, retriesLeft - 1);
+    }
+    if (timedOut || err?.name === "AbortError" || /cancel|abort/i.test(String(err?.message || ""))) {
+      throw new Error("Connection interrupted or timed out — check your internet connection");
+    }
+    if (isTransientFetchError(err)) {
+      throw new Error("Network error — check your internet connection");
+    }
     throw err;
   }
   if (timer) clearTimeout(timer);
+
+  if (res.status >= 502 && res.status <= 504 && method === "GET" && retriesLeft > 0 && !opts.signal?.aborted) {
+    await new Promise((r) => setTimeout(r, 260));
+    return execApiRequest<T>(path, opts, method, retriesLeft - 1);
+  }
 
   const text = await res.text();
   let data: any = {};
@@ -135,9 +185,26 @@ export async function api<T = any>(path: string, opts: RequestInit = {}): Promis
     await setToken(null);
     onUnauthorized?.();
   }
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
   if (method !== "GET" && method !== "HEAD") invalidateForMutation(path);
   return data as T;
+}
+
+export async function api<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+  const method = (opts.method || "GET").toUpperCase();
+  const canDedupe = method === "GET" && !opts.signal && !opts.body && !opts.headers;
+  if (canDedupe) {
+    const token = await getToken();
+    const key = `${token ?? "anon"}:${path}`;
+    const existing = inflightGets.get(key);
+    if (existing) return existing as Promise<T>;
+    const pending = execApiRequest<T>(path, opts, method, 1).finally(() => {
+      if (inflightGets.get(key) === pending) inflightGets.delete(key);
+    });
+    inflightGets.set(key, pending);
+    return pending;
+  }
+  return execApiRequest<T>(path, opts, method, method === "GET" && !opts.signal ? 1 : 0);
 }
 
 export type OfflineSessionPayload = {
@@ -178,7 +245,7 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
         await api("/api/sessions", { method: "POST", body: JSON.stringify(item) });
         synced++;
       } catch (e: any) {
-        if (/Network|fetch|timed out|abort|5\d\d|timeout/i.test(e?.message || "")) keep.push(item);
+        if (isTransientFetchError(e) || /5\d\d|interrupted/i.test(e?.message || "")) keep.push(item);
       }
     }
     await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(keep));

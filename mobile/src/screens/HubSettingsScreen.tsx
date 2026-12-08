@@ -1,11 +1,12 @@
-import React, { useCallback, useState } from "react";
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Switch, Alert, Share } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Switch, Alert, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useApp } from "../context";
 import { api, BASE_URL, getToken, tzOffsetMin } from "../api";
+import { useSWR } from "../swr";
 import { APP_THEMES, getFlairIconName, TABULAR } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
@@ -28,8 +29,6 @@ const POMO_PRESETS = [
   { label: "90/20 Ultra", work: "90", short: "20", long: "30", rounds: "2" },
 ];
 const SHOP_LOCKED_THEMES = new Map<string, number>([
-  ["aurora", 100], ["sunset", 100], ["ocean", 120], ["forest", 120], ["sakura", 150],
-  ["dracula", 180], ["nord", 180], ["vapor", 200], ["coffee", 200], ["royal", 250],
   ["glass", 260], ["matyou", 220], ["obsidian", 240], ["holo", 320],
 ]);
 
@@ -109,7 +108,7 @@ export function SettingsScreen() {
     theme, themeId, setThemeId,
     flair, setFlair,
     uiPrefs, setUiPrefs, resetUiPrefs,
-    user, refreshUser, logout,
+    user, refreshUser, logout, syncTick,
   } = useApp();
   const [tab, setTab] = useState<"appearance" | "study" | "account">("appearance");
   const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light" | "unlocked">("all");
@@ -123,7 +122,6 @@ export function SettingsScreen() {
   const [emailTime, setEmailTime] = useState("19:00");
   const [emailPickerOpen, setEmailPickerOpen] = useState(false);
 
-  const [ownedItems, setOwnedItems] = useState<any[]>([]);
   const [name, setName] = useState(user?.name || "");
   const [username, setUsername] = useState(user?.username || "");
   const [oldPw, setOldPw] = useState("");
@@ -132,7 +130,6 @@ export function SettingsScreen() {
   const [budgetDraft, setBudgetDraft] = useState(String(uiPrefs.monthlyBudget || 5000));
   const [pfpBusy, setPfpBusy] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dpdp, setDpdp] = useState<any>(null);
   const [nomName, setNomName] = useState("");
   const [nomEmail, setNomEmail] = useState("");
   const [grvSubj, setGrvSubj] = useState("");
@@ -140,36 +137,38 @@ export function SettingsScreen() {
   const [eraseOpen, setEraseOpen] = useState(false);
   const [eraseConfirm, setEraseConfirm] = useState("");
 
-  useFocusEffect(useCallback(() => {
-    Promise.all([
-      api("/api/settings"),
-      api("/api/shop").catch(() => ({ items: [] })),
-      api("/api/dpdp").catch(() => null),
-    ]).then(([r, sh, d]) => {
-      const s = r.settings;
-      if (s) {
-        setDailyTarget(String(s.daily_target_min ?? 120));
-        if (s.week_start === 0 || s.week_start === 1) setWeekStart(s.week_start);
-        setWork(String(s.pomo_work ?? 25));
-        setShortB(String(s.pomo_short ?? 5));
-        setLongB(String(s.pomo_long ?? 15));
-        setRounds(String(s.pomo_rounds ?? 4));
-        setAutoNext(s.auto_next === 1);
-        if (s.daily_email_time) setEmailTime(s.daily_email_time);
-        if (s.monthly_budget || s.currency) {
-          const b = Number(s.monthly_budget) > 0 ? Number(s.monthly_budget) : uiPrefs.monthlyBudget;
-          setBudgetDraft(String(b));
-          setUiPrefs({ monthlyBudget: b, ...(s.currency ? { currency: s.currency } : {}) });
-        }
+  const settingsSwr = useSWR<any>("settings", () => api("/api/settings"), { syncTick });
+  const shopSwr = useSWR<any>("shop", () => api("/api/shop"), { syncTick });
+  const dpdpSwr = useSWR<any>("dpdp", () => api("/api/dpdp"), { syncTick });
+  const ownedItems: any[] = (shopSwr.data?.items || []).filter((i: any) => i.owned);
+  const dpdp = dpdpSwr.data;
+
+  useEffect(() => {
+    const s = settingsSwr.data?.settings;
+    if (s) {
+      setDailyTarget(String(s.daily_target_min ?? 120));
+      if (s.week_start === 0 || s.week_start === 1) setWeekStart(s.week_start);
+      setWork(String(s.pomo_work ?? 25));
+      setShortB(String(s.pomo_short ?? 5));
+      setLongB(String(s.pomo_long ?? 15));
+      setRounds(String(s.pomo_rounds ?? 4));
+      setAutoNext(s.auto_next === 1);
+      if (s.daily_email_time) setEmailTime(s.daily_email_time);
+      if (s.monthly_budget || s.currency) {
+        const b = Number(s.monthly_budget) > 0 ? Number(s.monthly_budget) : uiPrefs.monthlyBudget;
+        setBudgetDraft(String(b));
+        setUiPrefs({ monthlyBudget: b, ...(s.currency ? { currency: s.currency } : {}) });
       }
-      setOwnedItems((sh.items || []).filter((i: any) => i.owned));
-      if (d) {
-        setDpdp(d);
-        setNomName(d.nominee?.nominee_name || "");
-        setNomEmail(d.nominee?.nominee_email || "");
-      }
-    }).catch(() => {});
-  }, []));
+    }
+  }, [settingsSwr.data]);
+
+  useEffect(() => {
+    const d = dpdpSwr.data;
+    if (d) {
+      setNomName(d.nominee?.nominee_name || "");
+      setNomEmail(d.nominee?.nominee_email || "");
+    }
+  }, [dpdpSwr.data]);
 
   const saveSettings = async (patch: any, msg: string) => {
     setBusy(true);
@@ -177,6 +176,10 @@ export function SettingsScreen() {
       const { settings } = await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
       if (settings?.daily_target_min) setDailyTarget(String(settings.daily_target_min));
       if (settings?.week_start === 0 || settings?.week_start === 1) setWeekStart(settings.week_start);
+      settingsSwr.mutate((prev: any) => ({
+        ...(prev || {}),
+        settings: settings || { ...(prev?.settings || {}), ...patch },
+      }));
       Alert.alert("Saved", msg);
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save settings");
@@ -292,8 +295,7 @@ export function SettingsScreen() {
     setBusy(true);
     try {
       await api("/api/dpdp", { method: "PATCH", body: JSON.stringify(payload) });
-      const d = await api("/api/dpdp").catch(() => null);
-      if (d) setDpdp(d);
+      dpdpSwr.mutate((prev: any) => (prev ? { ...prev, ...payload } : prev));
       Alert.alert("Updated", msg);
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to update DPDP preference");
@@ -311,8 +313,13 @@ export function SettingsScreen() {
       });
       setGrvSubj("");
       setGrvDetails("");
-      const d = await api("/api/dpdp").catch(() => null);
-      if (d) setDpdp(d);
+      if (res?.grievance) {
+        dpdpSwr.mutate((prev: any) =>
+          prev ? { ...prev, grievances: [res.grievance, ...(prev.grievances || [])] } : prev
+        );
+      } else {
+        dpdpSwr.mutate((prev: any) => prev);
+      }
       Alert.alert("Submitted", `Reference ${res?.grievance?.reference_code || "logged"} saved.`);
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Could not submit grievance");
@@ -870,28 +877,55 @@ export function SettingsScreen() {
 }
 
 export function HabitsScreen() {
-  const { theme } = useApp();
-  const [habits, setHabits] = useState<any[]>([]);
+  const { theme, syncTick } = useApp();
   const [name, setName] = useState("");
-  const load = useCallback(async () => {
-    const r = await api(`/api/habits?offset=${tzOffsetMin()}`);
-    if (!r.disabled) setHabits(r.habits || []);
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const off = tzOffsetMin();
+  const habitsSwr = useSWR<{ disabled?: boolean; habits?: any[] }>(
+    `habits_${off}`,
+    () => api(`/api/habits?offset=${off}`),
+    { syncTick }
+  );
+  const habits = habitsSwr.data?.disabled ? [] : (habitsSwr.data?.habits || []);
 
   const toggle = async (id: number) => {
-    await api("/api/habits", { method: "PATCH", body: JSON.stringify({ id }) });
-    load();
+    try {
+      await api("/api/habits", { method: "PATCH", body: JSON.stringify({ id }) });
+      habitsSwr.mutate((prev) => ({
+        ...prev,
+        habits: (prev?.habits || []).map((h: any) => {
+          if (h.id !== id) return h;
+          const nextDone = !h.doneToday;
+          return {
+            ...h,
+            doneToday: nextDone,
+            streak: Math.max(0, (h.streak || 0) + (nextDone ? 1 : -1)),
+            total: Math.max(0, (h.total || 0) + (nextDone ? 1 : -1)),
+          };
+        }),
+      }));
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not update habit");
+    }
   };
   const add = async () => {
-    if (!name.trim()) return;
-    await api("/api/habits", { method: "POST", body: JSON.stringify({ name: name.trim() }) });
-    setName("");
-    load();
+    const clean = name.trim();
+    if (!clean) return;
+    try {
+      const res = await api<{ habit?: any }>("/api/habits", { method: "POST", body: JSON.stringify({ name: clean }) });
+      setName("");
+      const created = res?.habit || { id: Date.now(), name: clean, streak: 0, total: 0, doneToday: false };
+      habitsSwr.mutate((prev) => ({ ...prev, habits: [created, ...(prev?.habits || [])] }));
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "Could not add habit");
+    }
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+      refreshControl={<RefreshControl refreshing={habitsSwr.isRefreshing} onRefresh={habitsSwr.refresh} tintColor={theme.accent} />}
+    >
       <View style={{ flexDirection: "row", gap: 8 }}>
         <TextInput value={name} onChangeText={setName} placeholder="New daily habit..." placeholderTextColor={theme.muted} style={{ flex: 1, backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, color: theme.text }} />
         <Btn label="Add" variant="primary" onPress={add} />
@@ -905,7 +939,7 @@ export function HabitsScreen() {
               <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>{h.name}</Text>
               <Text style={[{ color: theme.muted, fontSize: 12, marginTop: 2 }, TABULAR]}>{h.streak}d streak · {h.total} check-ins</Text>
             </View>
-            <Btn label={h.doneToday ? "Done" : "Check"} icon={h.doneToday ? <Ionicons name="checkmark" size={15} color="#fff" /> : undefined} variant={h.doneToday ? "primary" : "default"} onPress={() => toggle(h.id)} />
+            <Btn label={h.doneToday ? "Done" : "Check"} icon={h.doneToday ? <Ionicons name="checkmark" size={15} color={theme.onAccent} /> : undefined} variant={h.doneToday ? "primary" : "default"} onPress={() => toggle(h.id)} />
           </View>
         </Card>
       ))}
@@ -914,16 +948,16 @@ export function HabitsScreen() {
 }
 
 export function PlannerScreen() {
-  const { theme } = useApp();
-  const [blocks, setBlocks] = useState<any[]>([]);
-  const load = useCallback(async () => {
-    const r = await api("/api/planner");
-    if (!r.disabled) setBlocks(r.blocks || []);
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const { theme, syncTick } = useApp();
+  const plannerSwr = useSWR<{ disabled?: boolean; blocks?: any[] }>("planner", () => api("/api/planner"), { syncTick });
+  const blocks = plannerSwr.data?.disabled ? [] : (plannerSwr.data?.blocks || []);
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.bg }} contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}
+      refreshControl={<RefreshControl refreshing={plannerSwr.isRefreshing} onRefresh={plannerSwr.refresh} tintColor={theme.accent} />}
+    >
       {blocks.length === 0 ? (
         <Card><EmptyState icon="list-outline" title="No planner blocks yet" hint="Study blocks added to your weekly planner appear here." /></Card>
       ) : blocks.map((b) => (
