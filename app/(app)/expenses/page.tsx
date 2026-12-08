@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Wallet, Plus, Minus, ArrowLeftRight, Download, Trash2, Pencil,
@@ -50,12 +50,22 @@ function DropdownSelect({
   const [open, setOpen] = useState(false);
   const isPreset = options.includes(value);
   const [customMode, setCustomMode] = useState(() => Boolean(allowCustom && value && !isPreset));
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({
-    top: 0, left: 0, width: 220, maxHeight: 220,
-  });
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const typedRef = useRef(false);
+
+  const measurePos = useCallback(() => {
+    const el = wrapRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom - 12;
+    const spaceAbove = r.top - 12;
+    if (spaceBelow >= 170 || spaceBelow >= spaceAbove) {
+      return { top: r.bottom + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceBelow)) };
+    }
+    return { bottom: window.innerHeight - r.top + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceAbove)) };
+  }, []);
 
   useEffect(() => {
     if (!allowCustom) return;
@@ -67,19 +77,11 @@ function DropdownSelect({
     typedRef.current = false;
   }, [allowCustom, isPreset, value]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - r.bottom - 12;
-      const spaceAbove = r.top - 12;
-      if (spaceBelow >= 170 || spaceBelow >= spaceAbove) {
-        setPos({ top: r.bottom + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceBelow)) });
-      } else {
-        setPos({ bottom: window.innerHeight - r.top + 6, left: r.left, width: r.width, maxHeight: Math.min(240, Math.max(120, spaceAbove)) });
-      }
+      const next = measurePos();
+      if (next) setPos(next);
     };
     place();
     const onDown = (e: PointerEvent) => {
@@ -107,7 +109,7 @@ function DropdownSelect({
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", place);
     };
-  }, [open]);
+  }, [open, measurePos]);
 
   return (
     <div ref={wrapRef}>
@@ -124,7 +126,12 @@ function DropdownSelect({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => { setCustomMode(false); setOpen(true); }}
+            onClick={() => {
+              setCustomMode(false);
+              const next = measurePos();
+              if (next) setPos(next);
+              setOpen(true);
+            }}
             title="Choose from preset sources"
           >
             Presets
@@ -138,7 +145,15 @@ function DropdownSelect({
           aria-label={ariaLabel}
           aria-haspopup="listbox"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (open) {
+              setOpen(false);
+            } else {
+              const next = measurePos();
+              if (next) setPos(next);
+              setOpen(true);
+            }
+          }}
           style={{
             display: "flex", alignItems: "center", justifyContent: "space-between",
             gap: 8, textAlign: "left", cursor: "pointer",
@@ -153,7 +168,7 @@ function DropdownSelect({
           <ChevronDown size={15} style={{ flexShrink: 0, color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }} />
         </button>
       )}
-      {open && typeof document !== "undefined" && createPortal(
+      {open && pos && typeof document !== "undefined" && createPortal(
         <div
           ref={menuRef}
           role="listbox"
