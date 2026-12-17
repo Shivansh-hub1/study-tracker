@@ -1,0 +1,68 @@
+{
+  "name": "focusflow-desktop",
+  "version": "1.1.0",
+  "description": "FocusFlow Desktop — Study Tracker, Focus Timer, DSA & WebDev Roadmaps, Expenses, Analytics & Rooms",
+  "main": "main.js",
+  "author": "Shivansh",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.mjs",
+    "pack": "electron-builder --dir",
+    "build:win": "electron-builder --win nsis",
+    "build:mac": "electron-builder --mac dmg zip",
+    "build:linux": "electron-builder --linux AppImage deb"
+  },
+  "build": {
+    "appId": "in.devshivansh.focusflow.desktop",
+    "productName": "FocusFlow",
+    "directories": {
+      "buildResources": "assets",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app-logic.js",
+      "offline.html",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FocusFlow",
+      "artifactName": "FocusFlow-Desktop-Setup.exe"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "FocusFlow-Desktop-${arch}.${ext}"
+    },
+    "linux": {
+      "category": "Education",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "FocusFlow-Desktop-${arch}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

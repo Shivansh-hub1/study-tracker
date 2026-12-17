@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { enqueueOffline } from "./offline";
+import { clearOutbox, enqueueOffline, flushOutbox, pendingCount, setWebOnlineState } from "./offline";
+import { isRetryableSyncError } from "./offline-sync";
 
-// Tiny in-memory GET cache: reopening a section within 30s is instant,
+// Tiny in-memory GET cache: reopening a section within 60s is instant,
 // and any mutation (POST/PATCH/DELETE) busts it so data never goes stale.
 const cache = new Map<string, { at: number; data: any }>();
 const CACHE_TTL = 60 * 1000;
 // Persisted to localStorage so revisits + offline are instant (topics, sessions, roadmaps...)
 const LS_PREFIX = "ff_c:";
 const MAX_PERSIST = 400_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 function cacheSet(path: string, at: number, data: any) {
   cache.set(path, { at, data });
@@ -17,6 +19,28 @@ function cacheSet(path: string, at: number, data: any) {
     const raw = JSON.stringify({ at, data });
     if (raw.length <= MAX_PERSIST) localStorage.setItem(LS_PREFIX + path, raw);
   } catch {}
+}
+
+export function clearClientSession() {
+  bustCache();
+  clearOutbox();
+  try { sessionStorage.removeItem("ff_prewarm_v10"); } catch {}
+  try { navigator.serviceWorker?.controller?.postMessage({ type: "LOGOUT" }); } catch {}
+}
+
+export async function warmCachePaths(paths: string[]) {
+  if (typeof window === "undefined" || !navigator.onLine) return;
+  for (const path of paths) {
+    if (!navigator.onLine) break;
+    const hit = cache.get(path);
+    if (hit && Date.now() - hit.at < CACHE_TTL * 5) continue;
+    try {
+      const data = await api(path);
+      if (data !== undefined) cacheSet(path, Date.now(), data);
+    } catch {
+      break;
+    }
+  }
 }
 
 // Seed memory cache from localStorage on boot
@@ -54,7 +78,11 @@ export function bustCache(prefix?: string) {
   }
 }
 
-export async function api(path: string, options?: RequestInit, opts?: { queueOffline?: boolean }) {
+export async function api(
+  path: string,
+  options?: RequestInit,
+  opts?: { queueOffline?: boolean; tempId?: number }
+) {
   const method = (options?.method || "GET").toUpperCase();
   if (method === "GET" && inflight.has(path)) return inflight.get(path)!;
   const p = apiRequest(path, options, opts);
@@ -66,28 +94,63 @@ export async function api(path: string, options?: RequestInit, opts?: { queueOff
   return p;
 }
 
-async function apiRequest(path: string, options?: RequestInit, opts?: { queueOffline?: boolean }) {
+async function apiRequest(
+  path: string,
+  options?: RequestInit,
+  opts?: { queueOffline?: boolean; tempId?: number }
+) {
+  const method = (options?.method || "GET").toUpperCase();
+  const bodyStr = typeof options?.body === "string" ? options.body : undefined;
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    setWebOnlineState(false);
+    if (opts?.queueOffline && method !== "GET") {
+      enqueueOffline(path, method, bodyStr, { tempId: opts.tempId });
+      return { _queued: true, _tempId: opts.tempId } as any;
+    }
+    throw new Error("No internet connection");
+  }
+
+  const ctrl = !options?.signal && typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS) : null;
+
   let res: Response;
   try {
     res = await fetch(path, {
       ...options,
       headers: { "Content-Type": "application/json", ...(options?.headers || {}) },
+      signal: options?.signal || ctrl?.signal,
     });
   } catch {
-    // Network failure (offline). Queue the mutation instead of losing it.
-    if (opts?.queueOffline && (options?.method || "GET").toUpperCase() !== "GET") {
-      enqueueOffline(path, (options?.method || "GET").toUpperCase(), typeof options?.body === "string" ? options.body : undefined);
-      return { _queued: true } as any;
+    if (timer) clearTimeout(timer);
+    setWebOnlineState(false);
+    // Network failure / timeout: queue mutation instead of losing it.
+    if (opts?.queueOffline && method !== "GET") {
+      enqueueOffline(path, method, bodyStr, { tempId: opts.tempId });
+      return { _queued: true, _tempId: opts.tempId } as any;
     }
     throw new Error("No internet connection");
   }
+  if (timer) clearTimeout(timer);
+
   if (!res.ok) {
+    // Server gateway unavailable (e.g. 502/503/504): queue offline mutations cleanly
+    if (opts?.queueOffline && method !== "GET" && isRetryableSyncError(res.status) && res.status !== 401) {
+      setWebOnlineState(false);
+      enqueueOffline(path, method, bodyStr, { tempId: opts.tempId });
+      return { _queued: true, _tempId: opts.tempId } as any;
+    }
     let msg = `Request failed (${res.status})`;
     try { msg = (await res.json()).error || msg; } catch {}
     throw new Error(msg);
   }
-  const method = (options?.method || "GET").toUpperCase();
+
+  setWebOnlineState(true);
   if (method !== "GET") bustCache();
+  // If an earlier request marked us offline or items are still queued, flush immediately now that server responded.
+  if (pendingCount() > 0 && path !== "/api/auth/logout") {
+    void flushOutbox();
+  }
   return res.json();
 }
 
@@ -95,6 +158,19 @@ export function useFetch<T = any>(path: string | null, deps: any[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const persistData = useCallback((nextOrFn: React.SetStateAction<T | null>) => {
+    setData((prev) => {
+      const resolved =
+        typeof nextOrFn === "function"
+          ? (nextOrFn as (p: T | null) => T | null)(prev)
+          : nextOrFn;
+      if (path && resolved != null && !(resolved as any)?._queued) {
+        cacheSet(path, Date.now(), resolved);
+      }
+      return resolved;
+    });
+  }, [path]);
 
   const reload = useCallback(async (background = false, bypassCache = false) => {
     if (!path) return null;
@@ -108,9 +184,10 @@ export function useFetch<T = any>(path: string | null, deps: any[] = []) {
       const d = await api(url);
       cacheSet(path, Date.now(), d);
       setData(d);
+      setError(null);
       return d;
     } catch (e: any) {
-      // offline: keep showing cached data silently
+      // Offline: keep showing cached data silently
       if (!background && (typeof navigator === "undefined" || navigator.onLine)) setError(e.message);
       return null;
     } finally {
@@ -120,20 +197,21 @@ export function useFetch<T = any>(path: string | null, deps: any[] = []) {
   }, [path]);
 
   useEffect(() => {
-    if (!path) return;
-    // Offline: serve whatever we have (even stale), never hit the network
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      const off = cache.get(path);
-      if (off) {
-        setData(off.data);
-        setLoading(false);
-        setError(null);
-      }
+    if (!path) {
+      setLoading(false);
       return;
     }
     const hit = cache.get(path);
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (hit) {
+        setData(hit.data);
+        setError(null);
+      }
+      setLoading(false);
+      return;
+    }
     if (hit) {
-      // show cached data instantly; refresh in background if stale
+      // Show cached data instantly; refresh in background if stale
       setData(hit.data);
       setLoading(false);
       setError(null);
@@ -144,9 +222,15 @@ export function useFetch<T = any>(path: string | null, deps: any[] = []) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload, ...deps]);
 
-  // Refresh when the connection comes back
+  // Refresh when the connection returns — flush pending outbox FIRST so stale GETs never overwrite local edits.
   useEffect(() => {
-    const onOnline = () => reload(true);
+    const onOnline = async () => {
+      if (pendingCount() > 0) {
+        const res = await flushOutbox();
+        if (res.synced > 0) return; // flushOutbox already triggers ff-sync reload
+      }
+      reload(true);
+    };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,7 +247,8 @@ export function useFetch<T = any>(path: string | null, deps: any[] = []) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
-  return { data, loading, error, reload, setData };
+
+  return { data, loading, error, reload, setData: persistData };
 }
 
 export function useStats() {

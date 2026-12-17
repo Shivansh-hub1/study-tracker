@@ -238,9 +238,9 @@ function DropdownSelect({
 
 export default function ExpensesPage() {
   const { toast } = useToast();
-  const { data: expData, loading, reload } = useFetch("/api/expenses");
-  const { data: recData, reload: reloadRec } = useFetch("/api/expenses/recurring");
-  const { data: setData, reload: reloadSet } = useFetch("/api/settings");
+  const { data: expData, loading, reload, setData: setExpData } = useFetch("/api/expenses");
+  const { data: recData, reload: reloadRec, setData: setRecData } = useFetch("/api/expenses/recurring");
+  const { data: setData, reload: reloadSet, setData: setSetData } = useFetch("/api/settings");
 
   const entries: any[] = expData?.expenses || [];
   const recurring: any[] = recData?.recurring || [];
@@ -367,15 +367,30 @@ export default function ExpensesPage() {
         spent_at: spentAt,
         notes: notes.trim(),
       };
+      let res: any;
       if (editingId) {
-        await api(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
+        res = await api(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) }, { queueOffline: true });
+        if (res?._queued || res?.expense) {
+          const updatedRow = res?.expense || { ...payload, id: editingId };
+          setExpData((prev: any) => ({
+            ...(prev || {}),
+            expenses: (prev?.expenses || []).map((x: any) => (x.id === editingId ? { ...x, ...updatedRow } : x)),
+          }));
+        }
       } else {
-        await api("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
+        const tempId = -Date.now();
+        res = await api("/api/expenses", { method: "POST", body: JSON.stringify(payload) }, { queueOffline: true, tempId });
+        const nextRow = res?.expense || { ...payload, id: tempId, created_at: new Date().toISOString() };
+        setExpData((prev: any) => ({
+          ...(prev || {}),
+          expenses: [nextRow, ...(prev?.expenses || [])],
+        }));
       }
       playSound("success");
-      toast(editingId ? "Updated" : entryType === "income" ? "Money added" : entryType === "transfer" ? "Transferred" : "Expense logged", "success");
+      const okLabel = editingId ? "Updated" : entryType === "income" ? "Money added" : entryType === "transfer" ? "Transferred" : "Expense logged";
+      toast(res?._queued ? `Offline — ${okLabel.toLowerCase()}, will sync` : okLabel, "success");
       setModalOpen(false);
-      reload();
+      if (!res?._queued) reload();
     } catch (e: any) {
       setErr(e.message || "Failed to save");
     } finally {
@@ -384,12 +399,15 @@ export default function ExpensesPage() {
   };
 
   const deleteEntry = async (id: number) => {
+    const prev = expData;
+    setExpData((cur: any) => ({ ...(cur || {}), expenses: (cur?.expenses || []).filter((x: any) => x.id !== id) }));
     try {
-      await api(`/api/expenses/${id}`, { method: "DELETE" });
+      const res: any = await api(`/api/expenses/${id}`, { method: "DELETE" }, { queueOffline: true });
       playSound("delete");
-      toast("Removed", "success");
-      reload();
+      toast(res?._queued ? "Offline — removal saved, will sync" : "Removed", "success");
+      if (!res?._queued) reload();
     } catch (e: any) {
+      setExpData(prev);
       toast(e.message, "error");
     }
   };
@@ -397,13 +415,15 @@ export default function ExpensesPage() {
   const saveBudget = async () => {
     setBusy(true);
     try {
-      await api("/api/settings", {
+      const patch = { monthly_budget: Number(bVal) || 5000, currency: bCur };
+      const res: any = await api("/api/settings", {
         method: "PATCH",
-        body: JSON.stringify({ monthly_budget: Number(bVal) || 5000, currency: bCur }),
-      });
-      toast("Budget synced", "success");
+        body: JSON.stringify(patch),
+      }, { queueOffline: true });
+      setSetData((prev: any) => ({ ...(prev || {}), settings: { ...(prev?.settings || {}), ...patch } }));
+      toast(res?._queued ? "Offline — budget saved, will sync" : "Budget synced", "success");
       setBudgetModal(false);
-      reloadSet();
+      if (!res?._queued) reloadSet();
     } catch (e: any) {
       toast(e.message, "error");
     } finally {
@@ -414,15 +434,19 @@ export default function ExpensesPage() {
   const addRecurring = async () => {
     setBusy(true);
     try {
-      await api("/api/expenses/recurring", {
+      const tempId = -Date.now();
+      const billPayload = { title: rTitle, amount: Number(rAmount), source: rSource, category: rCat, cadence: "monthly", due_day: Number(rDay) || 1 };
+      const res: any = await api("/api/expenses/recurring", {
         method: "POST",
-        body: JSON.stringify({ title: rTitle, amount: Number(rAmount), source: rSource, category: rCat, cadence: "monthly", due_day: Number(rDay) || 1 }),
-      });
-      toast("Recurring bill saved", "success");
+        body: JSON.stringify(billPayload),
+      }, { queueOffline: true, tempId });
+      const created = res?.recurring || { id: tempId, ...billPayload, last_logged_at: null };
+      setRecData((prev: any) => ({ ...(prev || {}), recurring: [created, ...(prev?.recurring || [])] }));
+      toast(res?._queued ? "Offline — recurring bill saved, will sync" : "Recurring bill saved", "success");
       setRecModal(false);
       setRTitle("");
       setRAmount("");
-      reloadRec();
+      if (!res?._queued) reloadRec();
     } catch (e: any) {
       toast(e.message, "error");
     } finally {
@@ -431,22 +455,49 @@ export default function ExpensesPage() {
   };
 
   const logRecurring = async (id: number) => {
+    if (id < 0) {
+      toast("Sync this new recurring bill online once before logging it", "info");
+      return;
+    }
     try {
-      await api("/api/expenses/recurring", { method: "POST", body: JSON.stringify({ action: "log", id, spent_at: todayIso() }) });
+      const today = todayIso();
+      const tempId = -Date.now();
+      const res: any = await api("/api/expenses/recurring", { method: "POST", body: JSON.stringify({ action: "log", id, spent_at: today }) }, { queueOffline: true, tempId });
+      const bill = recurring.find((r) => r.id === id);
+      const logged = res?.expense || {
+        id: tempId,
+        type: "expense",
+        title: bill?.title || "Recurring bill",
+        amount: bill?.amount || 0,
+        category: bill?.category || "Subscriptions",
+        source: bill?.source || "UPI",
+        to_source: "",
+        spent_at: today,
+        notes: "",
+        created_at: new Date().toISOString(),
+      };
+      setExpData((prev: any) => ({ ...(prev || {}), expenses: [logged, ...(prev?.expenses || [])] }));
+      setRecData((prev: any) => ({
+        ...(prev || {}),
+        recurring: (prev?.recurring || []).map((r: any) => (r.id === id ? { ...r, last_logged_at: today } : r)),
+      }));
       playSound("success");
-      toast("Logged bill to expenses", "success");
-      reload();
-      reloadRec();
+      toast(res?._queued ? "Offline — logged bill locally, will sync" : "Logged bill to expenses", "success");
+      if (!res?._queued) { reload(); reloadRec(); }
     } catch (e: any) {
       toast(e.message, "error");
     }
   };
 
   const deleteRecurring = async (id: number) => {
+    const prev = recData;
+    setRecData((cur: any) => ({ ...(cur || {}), recurring: (cur?.recurring || []).filter((x: any) => x.id !== id) }));
     try {
-      await api(`/api/expenses/recurring/${id}`, { method: "DELETE" });
-      reloadRec();
+      const res: any = await api(`/api/expenses/recurring/${id}`, { method: "DELETE" }, { queueOffline: true });
+      toast(res?._queued ? "Offline — bill removal saved, will sync" : "Removed bill", "success");
+      if (!res?._queued) reloadRec();
     } catch (e: any) {
+      setRecData(prev);
       toast(e.message, "error");
     }
   };

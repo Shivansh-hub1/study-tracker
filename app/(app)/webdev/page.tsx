@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import { Route, Check, Play, RotateCcw, Trophy, Plus, Clock, ChevronDown, CheckCheck } from "lucide-react";
 import Link from "next/link";
 import { useFetch, api } from "@/lib/client";
+import { applyRoadmapOptimistic } from "@/lib/offline-sync";
 import { fmtMinutes } from "@/lib/utils";
 import { Spinner } from "@/components/ui";
 import { useToast } from "@/components/Providers";
@@ -17,7 +18,7 @@ function fmtDur(sec: number) {
 export default function WebDevPage() {
   const { toast } = useToast();
   const { data, setData } = useFetch("/api/webdev");
-  const { data: subjectsData, reload: reloadSubjects } = useFetch("/api/subjects");
+  const { data: subjectsData, setData: setSubjectsData, reload: reloadSubjects } = useFetch("/api/subjects");
   const [expanded, setExpanded] = useState<string | null>(null);
   const topics: any[] = data?.topics || [];
   const subjects: any[] = subjectsData?.subjects || [];
@@ -34,8 +35,13 @@ export default function WebDevPage() {
     playSound(status === "mastered" ? "levelup" : "click");
     try {
       const updated = await api("/api/webdev", { method: "PATCH", body: JSON.stringify({ key, status }) }, { queueOffline: true });
-      setData(updated);
-      if (status === "done") toast("Topic done! Next one unlocked", "success");
+      if (updated?._queued) {
+        setData((prev: any) => applyRoadmapOptimistic(prev, "PATCH", { key, status }));
+        toast("Offline — roadmap progress saved, will sync", "success");
+      } else {
+        setData(updated);
+        if (status === "done") toast("Topic done! Next one unlocked", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }
@@ -45,8 +51,13 @@ export default function WebDevPage() {
     playSound("tick");
     try {
       const updated = await api("/api/webdev", { method: "PATCH", body: JSON.stringify({ key, lecture_idx: idx }) }, { queueOffline: true });
-      setData(updated);
-      if (idx >= len) toast("Module complete! Next one unlocked", "success");
+      if (updated?._queued) {
+        setData((prev: any) => applyRoadmapOptimistic(prev, "PATCH", { key, lecture_idx: idx }));
+        toast("Offline — lecture progress saved, will sync", "success");
+      } else {
+        setData(updated);
+        if (idx >= len) toast("Module complete! Next one unlocked", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }
@@ -56,8 +67,13 @@ export default function WebDevPage() {
     playSound("levelup");
     try {
       const updated = await api("/api/webdev", { method: "POST", body: JSON.stringify({ action: "complete_above", key: data?.current }) }, { queueOffline: true });
-      setData(updated);
-      toast("Earlier modules marked done", "success");
+      if (updated?._queued) {
+        setData((prev: any) => applyRoadmapOptimistic(prev, "POST", { action: "complete_above", key: data?.current }));
+        toast("Offline — earlier modules saved, will sync", "success");
+      } else {
+        setData(updated);
+        toast("Earlier modules marked done", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }
@@ -65,13 +81,20 @@ export default function WebDevPage() {
 
   const createSubject = async () => {
     playSound("pop");
+    const tempId = -Date.now();
+    const subjPayload = { name: "Web Dev", color: "#22d3ee", target_minutes: 600 };
     try {
-      await api("/api/subjects", {
+      const res: any = await api("/api/subjects", {
         method: "POST",
-        body: JSON.stringify({ name: "Web Dev", color: "#22d3ee", target_minutes: 600 }),
-      }, { queueOffline: true });
-      await reloadSubjects();
-      toast("Web Dev subject created — timers will now auto-pick topics", "success");
+        body: JSON.stringify(subjPayload),
+      }, { queueOffline: true, tempId });
+      if (res?._queued) {
+        setSubjectsData((prev: any) => ({ subjects: [...(prev?.subjects || []), { id: tempId, ...subjPayload, total_sec: 0, session_count: 0 }] }));
+        toast("Offline — Web Dev subject saved, will sync", "success");
+      } else {
+        await reloadSubjects();
+        toast("Web Dev subject created — timers will now auto-pick topics", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }
@@ -82,8 +105,13 @@ export default function WebDevPage() {
     if (!confirm("Restart the whole Web Dev journey? Time logs stay, statuses reset.")) return;
     try {
       const updated = await api("/api/webdev", { method: "POST", body: JSON.stringify({ action: "reset" }) }, { queueOffline: true });
-      setData(updated);
-      toast("Journey restarted", "success");
+      if (updated?._queued) {
+        setData((prev: any) => applyRoadmapOptimistic(prev, "POST", { action: "reset" }));
+        toast("Offline — reset saved, will sync", "success");
+      } else {
+        setData(updated);
+        toast("Journey restarted", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }

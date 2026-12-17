@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import {
+  isNetworkOnline,
   peekCache,
   readCache,
   writeCache,
@@ -12,6 +13,7 @@ export interface SWRStorageDeps {
   peekCache: <T = any>(key: string) => T | null;
   readCache: <T = any>(key: string) => Promise<T | null>;
   writeCache: <T = any>(key: string, data: T) => void;
+  isOnline?: () => boolean;
 }
 
 export interface RevalidateOptions {
@@ -79,6 +81,11 @@ export function createSWRStore(deps: SWRStorageDeps) {
     const fn = fetcher || fetchers.get(key);
     if (!fn) return deps.peekCache<T>(key);
 
+    // Avoid firing silent background fetches when offline unless user forced pull-to-refresh
+    if (!opts.force && opts.silent !== false && deps.isOnline && !deps.isOnline()) {
+      return deps.peekCache<T>(key);
+    }
+
     const existing = inflight.get(key);
     if (existing) {
       if (opts.silent === false) return existing as Promise<T>;
@@ -129,7 +136,8 @@ export function createSWRStore(deps: SWRStorageDeps) {
     deps.writeCache(key, next);
     notify(key);
 
-    if (opts.revalidate !== false) {
+    const online = deps.isOnline ? deps.isOnline() : true;
+    if (opts.revalidate !== false && online) {
       lastFetchedAt.delete(key);
       const fn = opts.fetcher || fetchers.get(key);
       if (fn) {
@@ -139,16 +147,26 @@ export function createSWRStore(deps: SWRStorageDeps) {
     return next;
   };
 
+  const warmCache = async <T = any>(key: string, fetcher: () => Promise<T>): Promise<void> => {
+    fetchers.set(key, fetcher);
+    if (deps.peekCache(key) !== null) return;
+    const disk = await deps.readCache<T>(key);
+    if (disk !== null) return;
+    if (deps.isOnline && !deps.isOnline()) return;
+    await revalidate(key, fetcher, { dedupingInterval: 30000, silent: true });
+  };
+
   const invalidatePrefixes = (prefixes: string[], revalidateMounted = true) => {
     const keys = new Set<string>([
       ...fetchers.keys(),
       ...lastFetchedAt.keys(),
       ...listeners.keys(),
     ]);
+    const online = deps.isOnline ? deps.isOnline() : true;
     for (const key of keys) {
       if (!prefixes.some((p) => key.startsWith(p))) continue;
       lastFetchedAt.delete(key);
-      if (revalidateMounted && (activeCounts.get(key) || 0) > 0 && fetchers.has(key)) {
+      if (revalidateMounted && online && (activeCounts.get(key) || 0) > 0 && fetchers.has(key)) {
         Promise.resolve().then(() => revalidate(key, undefined, { force: true, silent: true }).catch(() => undefined));
       }
     }
@@ -174,6 +192,7 @@ export function createSWRStore(deps: SWRStorageDeps) {
     subscribe,
     revalidate,
     mutate,
+    warmCache,
     invalidatePrefixes,
     revalidateActive,
     reset,
@@ -181,7 +200,12 @@ export function createSWRStore(deps: SWRStorageDeps) {
   };
 }
 
-export const swrStore = createSWRStore({ peekCache, readCache, writeCache });
+export const swrStore = createSWRStore({
+  peekCache,
+  readCache,
+  writeCache,
+  isOnline: isNetworkOnline,
+});
 
 setCacheInvalidator((prefixes) => swrStore.invalidatePrefixes(prefixes, true));
 setCacheResetHandler(() => swrStore.reset());

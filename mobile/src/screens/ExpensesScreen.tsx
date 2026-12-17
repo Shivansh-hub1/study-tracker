@@ -161,10 +161,11 @@ export function ExpensesScreen() {
         spent_at: /^\d{4}-\d{2}-\d{2}$/.test(spentAt) ? spentAt : isoDateOffset(0),
         notes: notes.trim(),
       };
+      const tempId = editingId || -Date.now();
       const res = editingId
-        ? await api<{ expense?: any }>(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) })
-        : await api<{ expense?: any }>("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
-      if (res?.expense && res.expense.type !== entryType) {
+        ? await api<{ expense?: any; _queued?: boolean }>(`/api/expenses/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) }, { queueOffline: true })
+        : await api<{ expense?: any; _queued?: boolean }>("/api/expenses", { method: "POST", body: JSON.stringify(payload) }, { queueOffline: true, tempId });
+      if (!res?._queued && res?.expense && res.expense.type !== entryType) {
         Alert.alert(
           "Server schema mismatch",
           `Saved "${payload.title}", but server returned type "${res.expense.type || "unknown"}". Please refresh once deployment finishes.`
@@ -172,7 +173,7 @@ export function ExpensesScreen() {
       }
       const nextEntry = res?.expense || {
         ...payload,
-        id: editingId || Date.now(),
+        id: tempId,
         created_at: new Date().toISOString(),
       };
       setModalOpen(false);
@@ -184,7 +185,8 @@ export function ExpensesScreen() {
             ? list.map((x: any) => (x.id === editingId ? { ...x, ...nextEntry } : x))
             : [nextEntry, ...list],
         };
-      });
+      }, { revalidate: !res?._queued });
+      if (res?._queued) Alert.alert("Saved Offline", "Transaction queued locally and will auto-sync when online.");
     } catch (e: any) {
       Alert.alert("Save failed", e?.message || "Could not save transaction");
     } finally {
@@ -199,6 +201,7 @@ export function ExpensesScreen() {
       return;
     }
     setRecSaving(true);
+    const tempId = -Date.now();
     try {
       const billPayload = {
         title: recTitle.trim(),
@@ -208,15 +211,16 @@ export function ExpensesScreen() {
         cadence: "monthly",
         due_day: Math.min(28, Math.max(1, Number(recDueDay) || 1)),
       };
-      const res = await api<{ recurring?: any }>("/api/expenses/recurring", {
+      const res = await api<{ recurring?: any; _queued?: boolean }>("/api/expenses/recurring", {
         method: "POST",
         body: JSON.stringify(billPayload),
-      });
+      }, { queueOffline: true, tempId });
       setRecOpen(false);
       setRecTitle("");
       setRecAmount("");
-      const createdBill = res?.recurring || { id: Date.now(), ...billPayload, last_logged_at: null };
-      recSwr.mutate((prev) => ({ ...prev, recurring: [createdBill, ...(prev?.recurring || [])] }));
+      const createdBill = res?.recurring || { id: tempId, ...billPayload, last_logged_at: null };
+      recSwr.mutate((prev) => ({ ...prev, recurring: [createdBill, ...(prev?.recurring || [])] }), { revalidate: !res?._queued });
+      if (res?._queued) Alert.alert("Saved Offline", "Recurring bill queued locally and will sync later.");
     } catch (e: any) {
       Alert.alert("Save failed", e?.message || "Could not add recurring bill");
     } finally {
@@ -225,14 +229,19 @@ export function ExpensesScreen() {
   };
 
   const logRecurring = async (bill: any) => {
+    if (Number(bill.id) < 0) {
+      Alert.alert("Sync required", "Go online once so this new recurring bill syncs before logging it.");
+      return;
+    }
+    const tempId = -Date.now();
     try {
       const today = isoDateOffset(0);
-      const res = await api<{ expense?: any }>("/api/expenses/recurring", {
+      const res = await api<{ expense?: any; _queued?: boolean }>("/api/expenses/recurring", {
         method: "POST",
         body: JSON.stringify({ action: "log", id: bill.id, spent_at: today }),
-      });
+      }, { queueOffline: true, tempId });
       const logged = res?.expense || {
-        id: Date.now(),
+        id: tempId,
         type: "expense",
         title: bill.title,
         amount: bill.amount,
@@ -243,11 +252,11 @@ export function ExpensesScreen() {
         notes: "",
         created_at: new Date().toISOString(),
       };
-      expSwr.mutate((prev) => ({ ...prev, expenses: [logged, ...(prev?.expenses || [])] }));
+      expSwr.mutate((prev) => ({ ...prev, expenses: [logged, ...(prev?.expenses || [])] }), { revalidate: !res?._queued });
       recSwr.mutate((prev) => ({
         ...prev,
         recurring: (prev?.recurring || []).map((r: any) => (r.id === bill.id ? { ...r, last_logged_at: today } : r)),
-      }));
+      }), { revalidate: !res?._queued });
     } catch (e: any) {
       Alert.alert("Failed to log", e?.message || "Could not log recurring bill");
     }
@@ -261,11 +270,11 @@ export function ExpensesScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await api(`/api/expenses/recurring/${bill.id}`, { method: "DELETE" });
+            const res = await api<{ _queued?: boolean }>(`/api/expenses/recurring/${bill.id}`, { method: "DELETE" }, { queueOffline: true });
             recSwr.mutate((prev) => ({
               ...prev,
               recurring: (prev?.recurring || []).filter((x: any) => x.id !== bill.id),
-            }));
+            }), { revalidate: !res?._queued });
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Could not remove recurring bill");
           }
@@ -287,11 +296,11 @@ export function ExpensesScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              await api(`/api/expenses/${item.id}`, { method: "DELETE" });
+              const res = await api<{ _queued?: boolean }>(`/api/expenses/${item.id}`, { method: "DELETE" }, { queueOffline: true });
               expSwr.mutate((prev) => ({
                 ...prev,
                 expenses: (prev?.expenses || []).filter((x: any) => x.id !== item.id),
-              }));
+              }), { revalidate: !res?._queued });
             } catch (e: any) {
               Alert.alert("Delete failed", e?.message || "Could not delete entry");
             }

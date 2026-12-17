@@ -58,13 +58,26 @@ export function DashboardScreen() {
     if (!dash) return;
     setFreezeBusy(true);
     try {
-      const res = await api(`/api/streak?offset=${tzOffsetMin()}`, {
-        method: "POST",
-        body: JSON.stringify({ action: dash.frozenToday ? "unfreeze" : "freeze" }),
-      });
-      dashSwr.mutate((prev: any) =>
-        prev ? { ...prev, stock: res.stock, frozenToday: res.frozenToday } : prev
+      const res = await api(
+        `/api/streak?offset=${tzOffsetMin()}`,
+        { method: "POST", body: JSON.stringify({ action: dash.frozenToday ? "unfreeze" : "freeze" }) },
+        { queueOffline: true }
       );
+      if (res?._queued) {
+        dashSwr.mutate((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                frozenToday: !prev.frozenToday,
+                stock: Math.max(0, (prev.stock ?? 0) + (prev.frozenToday ? 1 : -1)),
+              }
+            : prev
+        , { revalidate: false });
+      } else {
+        dashSwr.mutate((prev: any) =>
+          prev ? { ...prev, stock: res.stock, frozenToday: res.frozenToday } : prev
+        );
+      }
     } catch (e: any) {
       Alert.alert("Streak Freeze", e?.message || "Cannot update freeze");
     } finally {
@@ -75,17 +88,20 @@ export function DashboardScreen() {
   const addGoal = async () => {
     if (!gTitle.trim() || !(Number(gTarget) > 0)) return;
     setGBusy(true);
+    const tempId = -Date.now();
     try {
-      const res = await api<{ goal?: any }>("/api/goals", {
-        method: "POST",
-        body: JSON.stringify({ title: gTitle.trim(), kind: gKind, target: Number(gTarget) }),
-      });
-      const created = res?.goal || { id: Date.now(), title: gTitle.trim(), kind: gKind, target: Number(gTarget) };
+      const res = await api<{ goal?: any; _queued?: boolean }>(
+        "/api/goals",
+        { method: "POST", body: JSON.stringify({ title: gTitle.trim(), kind: gKind, target: Number(gTarget) }) },
+        { queueOffline: true, tempId }
+      );
+      const created = res?.goal || { id: tempId, title: gTitle.trim(), kind: gKind, target: Number(gTarget) };
       setGoalModal(false);
       setGTitle("");
       dashSwr.mutate((prev: any) =>
         prev ? { ...prev, goals: [created, ...(prev.goals || [])] } : prev
-      );
+      , { revalidate: !res?._queued });
+      if (res?._queued) Alert.alert("Saved Offline", "Goal queued and will sync when back online.");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to add goal");
     } finally {
@@ -101,10 +117,10 @@ export function DashboardScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await api(`/api/goals/${id}`, { method: "DELETE" });
+            const res = await api<{ _queued?: boolean }>(`/api/goals/${id}`, { method: "DELETE" }, { queueOffline: true });
             dashSwr.mutate((prev: any) =>
               prev ? { ...prev, goals: (prev.goals || []).filter((g: any) => g.id !== id) } : prev
-            );
+            , { revalidate: !res?._queued });
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Failed to delete goal");
           }

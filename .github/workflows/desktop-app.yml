@@ -1,0 +1,88 @@
+name: Build FocusFlow Desktop App
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-app.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: build:win
+            artifact: win-installers
+          - os: ubuntu-latest
+            script: build:linux
+            artifact: linux-installers
+          - os: macos-latest
+            script: build:mac
+            artifact: mac-installers
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Run desktop unit & security checks
+        working-directory: desktop
+        run: npm test
+
+      - name: Build installable desktop package
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run ${{ matrix.script }}
+
+      - name: Upload desktop installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+
+  publish-release:
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish FocusFlow Desktop Installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s globstar nullglob
+          FILES=(artifacts/**/*.{exe,AppImage,deb,dmg,zip})
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No installer binaries found"
+            exit 1
+          fi
+          if gh release view desktop-latest >/dev/null 2>&1; then
+            gh release upload desktop-latest "${FILES[@]}" --clobber
+          else
+            gh release create desktop-latest "${FILES[@]}" \
+              --title "FocusFlow Desktop App (Latest)" \
+              --notes "Latest FocusFlow Desktop installers for Windows, macOS, and Linux"
+          fi

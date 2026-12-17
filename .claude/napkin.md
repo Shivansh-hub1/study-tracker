@@ -29,18 +29,18 @@
    Do instead: adjust sticky offsets and `scroll-margin-top` under `html[data-nav="floating"]` so the floating top bar never covers sticky headers.
 3. **[2026-11-30] React 18.3.1 passes lowercase `popovertarget` cleanly while `onToggle` only delegates on `<details>`**
    Do instead: use lowercase `popovertarget` / `popovertargetaction`, toggle `popover` via `setAttribute`/`removeAttribute`, and attach native `addEventListener("toggle", ...)` in `useEffect` rather than JSX `onToggle`.
-4. **[2026-11-30] CSS Grid `(1,1)` + `hidden="until-found"` lets trailing inactive panels stretch over active panels and block clicks, and `[data-motion="full"]` base popover rules beat `:popover-open` opacity**
-   Do instead: lay `hidden="until-found"` tab panels out in a zero-gap flex column with `pointer-events: none` on `[hidden]`, and scope closed popover `opacity: 0` rules with `:not(:popover-open):not(.fnav-pop-open)`.
-5. **[2026-11-30] `public/sw.js` caches static/HTML assets aggressively across deploys**
-   Do instead: bump `CACHE_NAME` on release changes and serve HTML navigations `networkFirst` with offline cache fallback.
-6. **[2026-12-02] `computeStats().byType` returns `Array<{ type: string; minutes: number }>`, not a flat dictionary**
+4. **[2026-11-30] `public/sw.js` caches static/HTML assets aggressively across deploys and SW `AUTH_PAGES` traps + missing `{ queueOffline: true }` break offline mode**
+   Do instead: bump `CACHE_NAME` on release changes, keep `lib/offline-sync.ts` shared, exclude auth pages & `?_rsc=` from SW HTML cache, and update React state optimistically when `res?._queued` without overwriting cached lists with `undefined`.
+5. **[2026-12-02] `computeStats().byType` returns `Array<{ type: string; minutes: number }>`, not a flat dictionary**
    Do instead: map `byType` by `.type` (e.g. `new Map(...)`) rather than indexing `byType[modeKey]`.
-7. **[2026-12-06] Offset-shifted `Date` values (`Date.now() + offsetMin * 60000`) break when calling `.getDate()`/`.setDate()`, and `deleteUserCascade` misses new tables**
+6. **[2026-12-06] Offset-shifted `Date` values (`Date.now() + offsetMin * 60000`) break when calling `.getDate()`/`.setDate()`, and `deleteUserCascade` misses new tables**
    Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and update `deleteUserCascade` whenever adding a SQL user table.
-8. **[2026-12-08] Mobile `AbortController` / OkHttp surfaces `"Fetch request has been canceled"` on transient cancellations and awaiting `load()` after mutations fakes save failures**
+7. **[2026-12-08] Mobile `AbortController` / OkHttp surfaces `"Fetch request has been canceled"` on transient cancellations and awaiting `load()` after mutations fakes save failures**
    Do instead: deduplicate in-flight `GET`s with 1 safe retry on transient errors (`isTransientFetchError`), keep SWR stale cache intact on `POST`/`PATCH`/`DELETE` (`mutateSWR`), and trigger non-blocking background revalidation.
-9. **[2026-12-08] Prefilled `<input list="...">` (`<datalist>`) hides unselected presets inside modals and `background:` shorthand resets `select.select` chevrons**
+8. **[2026-12-08] Prefilled `<input list="...">` (`<datalist>`) hides unselected presets inside modals and `background:` shorthand resets `select.select` chevrons**
    Do instead: use a portal-mounted `<DropdownSelect>` with an explicit custom-input toggle for editable presets, and keep `background-color` separate from `background-image` plus separate `::picker-icon` rules on `<select>`.
+9. **[2026-12-17] Timetable slots cross midnight (`06:30`–`02:30`) and redirect into `/timer` with URL presets**
+   Do instead: Sort timetable days via `studyOrderMinutes` (`< 04:00` adds `1440m` after midnight), use `resolveSubjectForSlot` + `normalizeSlots` in `lib/timetable.ts`, and preserve URL preset `topic` on non-DSA/WebDev subjects in `app/(app)/timer/page.tsx` without wiping `p.topic` or resetting countdowns when `subjects` finishes fetching.
 
 ## User Directives
 1. **[2026-12-08] Follow Ponytail simplicity and preserve contrast across all active web/mobile themes (including high-contrast monochrome Resend)**

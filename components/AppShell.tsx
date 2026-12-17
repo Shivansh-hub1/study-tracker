@@ -13,9 +13,9 @@ const DevQuoteBar = dynamic(() => import("./DevQuoteBar"), { ssr: false });
 import { usePathname } from "next/navigation";
 import { usePrefs, useToast } from "./Providers";
 import { useOfflineStatus, flushOutbox, loadOutbox } from "@/lib/offline";
-import { useFetch, api } from "@/lib/client";
+import { useFetch, api, warmCachePaths } from "@/lib/client";
 import {
-  LayoutDashboard, Timer, BookOpen, TrendingUp, ShieldCheck, Wallet, WifiOff,
+  LayoutDashboard, Timer, CalendarDays, BookOpen, TrendingUp, ShieldCheck, Wallet, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, Bell, RotateCcw,
   Trophy, Users, ChevronDown, Search, Sparkles, Volume2 as VolumeIcon, Compass,
 } from "lucide-react";
@@ -25,6 +25,7 @@ import DailyGoalRing from "./DailyGoalRing";
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, primary: true },
   { href: "/timer", label: "Focus Timers", icon: Timer, primary: true },
+  { href: "/timetable", label: "Timetable", icon: CalendarDays, primary: true },
   { href: "/room", label: "Study Room", icon: Users, primary: false },
   { href: "/subjects", label: "Subjects", icon: BookOpen, primary: true },
   { href: "/dsa", label: "DSA Journey", icon: Route, primary: true },
@@ -46,27 +47,51 @@ const FOOTER_LINKS = [
 type Me = { id: number; name: string; email: string; role?: string; pfp?: string | null };
 
 function OfflineBadge() {
-  const { online, pending } = useOfflineStatus();
+  const { online, pending, authRequired } = useOfflineStatus();
   const { toast } = useToast();
   useEffect(() => {
     const tryFlush = async () => {
-      if (!navigator.onLine) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      if (!loadOutbox().length) return;
       const r = await flushOutbox();
       if (r.synced > 0) toast(`Synced ${r.synced} offline change${r.synced === 1 ? "" : "s"}`, "success");
     };
-    tryFlush();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void tryFlush();
+    };
+    void tryFlush();
     window.addEventListener("online", tryFlush);
-    const t = setInterval(() => { if (loadOutbox().length) tryFlush(); }, 60000);
-    return () => { window.removeEventListener("online", tryFlush); clearInterval(t); };
+    window.addEventListener("focus", tryFlush);
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(() => { if (loadOutbox().length) void tryFlush(); }, 20000);
+    return () => {
+      window.removeEventListener("online", tryFlush);
+      window.removeEventListener("focus", tryFlush);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(t);
+    };
   }, [toast]);
+  if (authRequired && pending > 0) {
+    return (
+      <Link href="/login" className="badge" style={{ background: "#f59e0b22", color: "#fbbf24", textDecoration: "none", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
+        Sign in to sync ({pending})
+      </Link>
+    );
+  }
   if (!online) {
-    return <span className="badge" style={{ background: "#ef444422", color: "#f87171", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}><WifiOff size={11} /> Offline</span>;
+    return (
+      <span className="badge" style={{ background: "#ef444422", color: "#f87171", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
+        <WifiOff size={11} /> {pending > 0 ? `Offline · ${pending} queued` : "Offline"}
+      </span>
+    );
   }
   if (pending > 0) {
     return (
       <button className="badge" style={{ background: "var(--accent-soft)", color: "var(--accent)", border: "none", cursor: "pointer", whiteSpace: "nowrap" }} onClick={async () => {
         const r = await flushOutbox();
         if (r.synced > 0) toast(`Synced ${r.synced} offline change${r.synced === 1 ? "" : "s"}`, "success");
+        else if (r.authRequired) toast("Sign in again to sync queued changes", "error");
+        else if (r.failed) toast("Still unreachable — changes stay queued safely", "info");
       }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><RotateCcw size={11} className="animate-spin" /> {pending} to sync</span>
       </button>
@@ -132,16 +157,42 @@ export default function AppShell({ user, children }: { user: Me; children: React
     return () => window.removeEventListener("ff:sound", onSound);
   }, []);
 
-  // Offline app shell: register the service worker in production
+  // Offline app shell: register SW + lazily prewarm core pages and API caches once per online session
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+    if (typeof window === "undefined") return;
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       if (window.location.hostname.endsWith(".vercel.app") && window.location.hostname !== "tracker.devshivansh.in") {
         navigator.serviceWorker.getRegistrations().then((regs) => { for (const r of regs) r.unregister(); });
-        return;
+      } else {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
       }
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
-  }, []);
+    if (user.role === "guest" || !navigator.onLine) return;
+    try {
+      if (sessionStorage.getItem("ff_prewarm_v10")) return;
+    } catch {}
+    const timer = setTimeout(() => {
+      if (!navigator.onLine) return;
+      try { sessionStorage.setItem("ff_prewarm_v10", "1"); } catch {}
+      try {
+        navigator.serviceWorker?.ready?.then((reg) => {
+          (reg.active || navigator.serviceWorker.controller)?.postMessage({ type: "PREWARM_APP" });
+        }).catch(() => {});
+      } catch {}
+      void warmCachePaths([
+        `/api/dashboard?offset=${-new Date().getTimezoneOffset()}`,
+        "/api/subjects",
+        "/api/timetables",
+        "/api/sessions?limit=500",
+        "/api/expenses",
+        "/api/expenses/recurring",
+        "/api/dsa",
+        "/api/webdev",
+        "/api/settings",
+      ]);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [user.role]);
   const toggleSound = () => {
     const next = !soundOn;
     setSoundOn(next);

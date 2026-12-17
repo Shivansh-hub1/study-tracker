@@ -2,7 +2,18 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { APP_THEMES, ThemePalette } from "./theme";
-import { api, BASE_URL, flushOfflineQueue, getOfflineQueue, getToken, setToken, setUnauthorizedHandler } from "./api";
+import {
+  api,
+  flushOfflineQueue,
+  getOfflineQueue,
+  getSyncStatusSnapshot,
+  getToken,
+  probeServerReachable,
+  setToken,
+  setUnauthorizedHandler,
+  subscribeSyncStatus,
+  tzOffsetMin,
+} from "./api";
 import { revalidateSWR, swrStore } from "./swr";
 import { initNotifications, presentAdminNotifications, syncDailyReminderNotification } from "./notifications";
 
@@ -87,6 +98,10 @@ interface AppContextValue {
   markNotificationsRead: () => Promise<void>;
   syncServerSettings: () => Promise<void>;
   queuedCount: number;
+  isOnline: boolean;
+  syncAuthRequired: boolean;
+  syncingOffline: boolean;
+  syncNotice: string | null;
   refreshQueued: () => Promise<void>;
   syncOffline: () => Promise<number>;
   syncTick: number;
@@ -113,7 +128,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [queuedCount, setQueuedCount] = useState(0);
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncAuthRequired, setSyncAuthRequired] = useState(false);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncTick, setSyncTick] = useState(0);
+  const syncNoticeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showSyncNotice = useCallback((msg: string) => {
+    setSyncNotice(msg);
+    if (syncNoticeTimerRef.current) clearTimeout(syncNoticeTimerRef.current);
+    syncNoticeTimerRef.current = setTimeout(() => setSyncNotice(null), 3800);
+  }, []);
 
   const bumpSync = useCallback(() => {
     setSyncTick((t) => t + 1);
@@ -174,15 +200,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setQueuedCount((await getOfflineQueue()).length);
   }, []);
 
-  const syncOffline = useCallback(async () => {
-    const res = await flushOfflineQueue();
-    setQueuedCount(res.remaining);
-    if (res.synced > 0) {
-      swrStore.revalidateActive(true);
-      setSyncTick((t) => t + 1);
-    }
-    return res.synced;
+  const warmCoreCaches = useCallback(async () => {
+    const off = tzOffsetMin();
+    await Promise.allSettled([
+      swrStore.warmCache(`dash_${off}`, () => api(`/api/dashboard?offset=${off}`)),
+      swrStore.warmCache("subjects", () => api("/api/subjects")),
+      swrStore.warmCache("sessions", () => api("/api/sessions?limit=60")),
+      swrStore.warmCache("expenses", () => api("/api/expenses")),
+      swrStore.warmCache("recurring", () => api("/api/expenses/recurring")),
+      swrStore.warmCache("dsa", () => api("/api/dsa")),
+      swrStore.warmCache("webdev", () => api("/api/webdev")),
+      swrStore.warmCache("settings", () => api("/api/settings")),
+      swrStore.warmCache(`habits_${off}`, () => api(`/api/habits?offset=${off}`)),
+      swrStore.warmCache("planner", () => api("/api/planner")),
+      swrStore.warmCache("timetables", () => api("/api/timetables")),
+      swrStore.warmCache(`stats_${off}`, () => api(`/api/stats?offset=${off}`)),
+      swrStore.warmCache("goals", () => api("/api/goals")),
+    ]);
   }, []);
+
+  const syncOffline = useCallback(async () => {
+    setSyncingOffline(true);
+    try {
+      const res = await flushOfflineQueue();
+      setQueuedCount(res.remaining);
+      setSyncAuthRequired(Boolean(res.authRequired));
+      if (res.synced > 0) {
+        swrStore.revalidateActive(true);
+        setSyncTick((t) => t + 1);
+        showSyncNotice(`Synced ${res.synced} offline change${res.synced === 1 ? "" : "s"}`);
+      }
+      return res.synced;
+    } finally {
+      setSyncingOffline(false);
+    }
+  }, [showSyncNotice]);
 
   const refreshFeatures = useCallback(async () => {
     try {
@@ -257,6 +309,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [persistBootCache]);
 
   useEffect(() => {
+    const syncSub = subscribeSyncStatus(() => {
+      const snap = getSyncStatusSnapshot();
+      setIsOnline(snap.online);
+      setQueuedCount(snap.queuedCount);
+      setSyncAuthRequired(snap.authRequired);
+    });
+    return () => { syncSub(); };
+  }, []);
+
+  useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null);
       AsyncStorage.removeItem(BOOT_CACHE_KEY).catch(() => {});
@@ -319,15 +381,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (tok) {
+        await syncOffline();
         await Promise.allSettled([
           refreshFeatures(),
           refreshUser(),
-          syncOffline(),
           syncServerSettings(),
           refreshNotifications(),
         ]);
         setBooting(false);
-        swrStore.revalidateActive();
+        swrStore.revalidateActive(true);
+        void warmCoreCaches();
       } else {
         refreshFeatures();
       }
@@ -335,29 +398,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Defer notification channel/permission setup until after first frame
       initNotifications();
     })();
-  }, [refreshFeatures, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
+  }, [refreshFeatures, refreshNotifications, refreshUser, syncOffline, syncServerSettings, warmCoreCaches]);
 
   const lastFgSyncRef = React.useRef(Date.now());
   useEffect(() => {
     if (!user) return;
-    const sub = AppState.addEventListener("change", (st) => {
+    const sub = AppState.addEventListener("change", async (st) => {
       if (st !== "active") return;
       const now = Date.now();
       const stale = now - lastFgSyncRef.current > 8000;
-      if (!stale && queuedCount === 0) return;
+      if (!stale && queuedCount === 0 && isOnline) return;
       lastFgSyncRef.current = now;
-      Promise.allSettled([
-        syncOffline(),
+      await syncOffline();
+      await Promise.allSettled([
         syncServerSettings(),
         refreshNotifications(),
         refreshUser(),
-      ]).then(() => {
-        swrStore.revalidateActive();
-        setSyncTick((t) => t + 1);
-      });
+      ]);
+      swrStore.revalidateActive(true);
+      setSyncTick((t) => t + 1);
     });
     return () => sub.remove();
-  }, [user, queuedCount, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
+  }, [user, queuedCount, isOnline, refreshNotifications, refreshUser, syncOffline, syncServerSettings]);
+
+  // Auto-detect network recovery whenever offline or items are waiting to sync
+  useEffect(() => {
+    if (!user || (isOnline && queuedCount === 0) || syncAuthRequired) return;
+    let alive = true;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (!alive) return;
+      const delayMs = Math.min(15000, 4500 + attempt * 2500);
+      attempt++;
+      timer = setTimeout(async () => {
+        if (!alive) return;
+        if (AppState.currentState !== "active") {
+          scheduleNext();
+          return;
+        }
+        const ok = await probeServerReachable();
+        if (!alive) return;
+        if (ok) {
+          await syncOffline();
+          await Promise.allSettled([
+            refreshFeatures(),
+            syncServerSettings(),
+            refreshNotifications(),
+          ]);
+          swrStore.revalidateActive(true);
+          setSyncTick((t) => t + 1);
+        } else {
+          scheduleNext();
+        }
+      }, delayMs);
+    };
+
+    scheduleNext();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [user, isOnline, queuedCount, syncAuthRequired, refreshFeatures, refreshNotifications, syncOffline, syncServerSettings]);
 
   const login = async (email: string, password: string) => {
     const res = await api<{ ok: boolean; token?: string }>("/api/auth/login", {
@@ -366,7 +469,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (res.token) await setToken(res.token);
     await refreshUser();
-    Promise.allSettled([syncOffline(), syncServerSettings(), refreshNotifications()]);
+    await syncOffline();
+    Promise.allSettled([syncServerSettings(), refreshNotifications(), warmCoreCaches()]);
     setSyncTick((t) => t + 1);
   };
 
@@ -417,6 +521,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         markNotificationsRead,
         syncServerSettings,
         queuedCount,
+        isOnline,
+        syncAuthRequired,
+        syncingOffline,
+        syncNotice,
         refreshQueued,
         syncOffline,
         syncTick,

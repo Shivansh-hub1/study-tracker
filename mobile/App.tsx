@@ -227,6 +227,73 @@ function MoreNavigator() {
   );
 }
 
+function GlobalSyncPill() {
+  const { theme, uiPrefs, isOnline, queuedCount, syncingOffline, syncAuthRequired, syncNotice, syncOffline } = useApp();
+  const insets = useSafeAreaInsets();
+  if (isOnline && queuedCount === 0 && !syncAuthRequired && !syncNotice) return null;
+
+  const bottom =
+    uiPrefs.navStyle === "floating"
+      ? Math.max(insets.bottom, 8) + 74
+      : Math.max(insets.bottom, 6) + 58;
+
+  let label = "";
+  let icon: keyof typeof Ionicons.glyphMap = "cloud-offline-outline";
+  let toneColor = theme.warn;
+  if (syncNotice && isOnline && queuedCount === 0) {
+    label = syncNotice;
+    icon = "checkmark-circle-outline";
+    toneColor = theme.success;
+  } else if (syncAuthRequired && queuedCount > 0) {
+    label = `Sign in again to sync ${queuedCount} change${queuedCount === 1 ? "" : "s"}`;
+    icon = "lock-closed-outline";
+    toneColor = theme.danger;
+  } else if (!isOnline) {
+    label = queuedCount > 0
+      ? `Offline · ${queuedCount} queued to sync`
+      : "Offline · showing saved data";
+    icon = "cloud-offline-outline";
+    toneColor = theme.warn;
+  } else {
+    label = syncingOffline
+      ? `Syncing ${queuedCount} change${queuedCount === 1 ? "" : "s"}...`
+      : `${queuedCount} offline change${queuedCount === 1 ? "" : "s"} — tap to sync`;
+    icon = "sync-outline";
+    toneColor = theme.accent;
+  }
+
+  return (
+    <TouchableOpacity
+      activeOpacity={isOnline && queuedCount > 0 ? 0.75 : 1}
+      disabled={!isOnline || queuedCount === 0 || syncingOffline}
+      onPress={() => { void syncOffline(); }}
+      style={{
+        position: "absolute",
+        bottom,
+        alignSelf: "center",
+        zIndex: 40,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 13,
+        paddingVertical: 7,
+        borderRadius: 999,
+        backgroundColor: theme.card,
+        borderWidth: 1,
+        borderColor: `${toneColor}66`,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.25,
+        shadowRadius: 8,
+        elevation: 6,
+      }}
+    >
+      <Ionicons name={icon} size={14} color={toneColor} />
+      <Text style={{ color: theme.text, fontSize: 12, fontWeight: "700" }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 function RootShell() {
   const { booting, user, theme, uiPrefs } = useApp();
 
@@ -253,24 +320,27 @@ function RootShell() {
   };
 
   return (
-    <NavigationContainer theme={navTheme}>
-      <Tab.Navigator
-        tabBar={(props) => <CustomBottomTabBar {...props} />}
-        screenOptions={{
-          headerShown: false,
-          sceneStyle: {
-            backgroundColor: theme.bg,
-            paddingBottom: uiPrefs.navStyle === "floating" ? 82 : 0,
-          },
-        }}
-      >
-        <Tab.Screen name="Home" component={DashboardScreen} />
-        <Tab.Screen name="Timer" component={TimerScreen} options={{ title: "Focus" }} />
-        <Tab.Screen name="Subjects" component={TasksSubjectsScreen} />
-        <Tab.Screen name="Expenses" component={ExpensesScreen} />
-        <Tab.Screen name="More" component={MoreNavigator} />
-      </Tab.Navigator>
-    </NavigationContainer>
+    <View style={{ flex: 1 }}>
+      <NavigationContainer theme={navTheme}>
+        <Tab.Navigator
+          tabBar={(props) => <CustomBottomTabBar {...props} />}
+          screenOptions={{
+            headerShown: false,
+            sceneStyle: {
+              backgroundColor: theme.bg,
+              paddingBottom: uiPrefs.navStyle === "floating" ? 82 : 0,
+            },
+          }}
+        >
+          <Tab.Screen name="Home" component={DashboardScreen} />
+          <Tab.Screen name="Timer" component={TimerScreen} options={{ title: "Focus" }} />
+          <Tab.Screen name="Subjects" component={TasksSubjectsScreen} />
+          <Tab.Screen name="Expenses" component={ExpensesScreen} />
+          <Tab.Screen name="More" component={MoreNavigator} />
+        </Tab.Navigator>
+      </NavigationContainer>
+      <GlobalSyncPill />
+    </View>
   );
 }
 

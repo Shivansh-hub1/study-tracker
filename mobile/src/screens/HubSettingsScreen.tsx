@@ -173,14 +173,15 @@ export function SettingsScreen() {
   const saveSettings = async (patch: any, msg: string) => {
     setBusy(true);
     try {
-      const { settings } = await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
+      const res = await api<{ settings?: any; _queued?: boolean }>("/api/settings", { method: "PATCH", body: JSON.stringify(patch) }, { queueOffline: true });
+      const settings = res?.settings;
       if (settings?.daily_target_min) setDailyTarget(String(settings.daily_target_min));
       if (settings?.week_start === 0 || settings?.week_start === 1) setWeekStart(settings.week_start);
       settingsSwr.mutate((prev: any) => ({
         ...(prev || {}),
         settings: settings || { ...(prev?.settings || {}), ...patch },
-      }));
-      Alert.alert("Saved", msg);
+      }), { revalidate: !res?._queued });
+      Alert.alert(res?._queued ? "Saved Offline" : "Saved", res?._queued ? `${msg} (will sync when online)` : msg);
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save settings");
     } finally {
@@ -889,7 +890,7 @@ export function HabitsScreen() {
 
   const toggle = async (id: number) => {
     try {
-      await api("/api/habits", { method: "PATCH", body: JSON.stringify({ id }) });
+      const res = await api<{ _queued?: boolean }>("/api/habits", { method: "PATCH", body: JSON.stringify({ id }) }, { queueOffline: true });
       habitsSwr.mutate((prev) => ({
         ...prev,
         habits: (prev?.habits || []).map((h: any) => {
@@ -902,7 +903,7 @@ export function HabitsScreen() {
             total: Math.max(0, (h.total || 0) + (nextDone ? 1 : -1)),
           };
         }),
-      }));
+      }), { revalidate: !res?._queued });
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Could not update habit");
     }
@@ -910,11 +911,12 @@ export function HabitsScreen() {
   const add = async () => {
     const clean = name.trim();
     if (!clean) return;
+    const tempId = -Date.now();
     try {
-      const res = await api<{ habit?: any }>("/api/habits", { method: "POST", body: JSON.stringify({ name: clean }) });
+      const res = await api<{ habit?: any; _queued?: boolean }>("/api/habits", { method: "POST", body: JSON.stringify({ name: clean }) }, { queueOffline: true, tempId });
       setName("");
-      const created = res?.habit || { id: Date.now(), name: clean, streak: 0, total: 0, doneToday: false };
-      habitsSwr.mutate((prev) => ({ ...prev, habits: [created, ...(prev?.habits || [])] }));
+      const created = res?.habit || { id: tempId, name: clean, streak: 0, total: 0, doneToday: false };
+      habitsSwr.mutate((prev) => ({ ...prev, habits: [created, ...(prev?.habits || [])] }), { revalidate: !res?._queued });
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Could not add habit");
     }

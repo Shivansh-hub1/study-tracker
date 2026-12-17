@@ -6,8 +6,9 @@ import { useAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, isTransientFetchError, OfflineSessionPayload, peekCache, queueSessionOffline } from "../api";
-import { useSWR } from "../swr";
+import { api, OfflineSessionPayload, peekCache } from "../api";
+import { mutateSWR, useSWR } from "../swr";
+import { resolveSubjectForSlot } from "../../../lib/timetable";
 import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
@@ -59,6 +60,8 @@ export function TimerScreen() {
   const anchorTimeRef = useRef<number>(0);
   const anchorSecRef = useRef<number>(0);
   const notifIdRef = useRef<string | null>(null);
+  const appliedPresetRef = useRef<string>("");
+  const pendingPresetSubjectRef = useRef<{ subjectId?: number | null; subjectName?: string; topic?: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -111,11 +114,67 @@ export function TimerScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (route.params?.presetSubjectId !== undefined) {
-        setSubjectId(route.params.presetSubjectId);
+      const rp = route.params || {};
+      const key = JSON.stringify([rp.presetNonce, rp.presetSubjectId, rp.presetSubjectName, rp.presetMinutes, rp.presetTopic]);
+      if (
+        rp.presetSubjectId === undefined &&
+        rp.presetSubjectName === undefined &&
+        rp.presetMinutes === undefined &&
+        rp.presetTopic === undefined
+      ) {
+        return;
       }
-    }, [route.params?.presetSubjectId])
+      if (appliedPresetRef.current === key) return;
+      appliedPresetRef.current = key;
+
+      const matched = subjects.length > 0
+        ? resolveSubjectForSlot({ subjectId: rp.presetSubjectId ?? null, subjectName: rp.presetSubjectName || "", title: rp.presetTopic || "" }, subjects)
+        : null;
+      if (matched) {
+        setSubjectId(matched.id);
+        pendingPresetSubjectRef.current = null;
+      } else {
+        setSubjectId(rp.presetSubjectId ?? null);
+        if (rp.presetSubjectName || rp.presetTopic) {
+          pendingPresetSubjectRef.current = { subjectId: rp.presetSubjectId ?? null, subjectName: rp.presetSubjectName, topic: rp.presetTopic };
+        }
+      }
+      if (typeof rp.presetTopic === "string") setTopic(rp.presetTopic);
+
+      const mins = Number(rp.presetMinutes);
+      if (Number.isFinite(mins) && mins >= 1) {
+        const clamped = Math.min(600, Math.round(mins));
+        const durSec = clamped * 60;
+        cancelScheduledNotification(notifIdRef.current);
+        notifIdRef.current = null;
+        setMode("timer");
+        setCustomMin(String(clamped));
+        setLaps([]);
+        startedAtRef.current = null;
+        setSec(durSec);
+        if (rp.autoStart) {
+          startedAtRef.current = Date.now();
+          anchorTimeRef.current = Date.now();
+          anchorSecRef.current = durSec;
+          setRunning(true);
+        } else {
+          setRunning(false);
+        }
+      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [route.params])
   );
+
+  useEffect(() => {
+    if (!pendingPresetSubjectRef.current || subjects.length === 0) return;
+    const pending = pendingPresetSubjectRef.current;
+    pendingPresetSubjectRef.current = null;
+    const matched = resolveSubjectForSlot(
+      { subjectId: pending.subjectId ?? null, subjectName: pending.subjectName || "", title: pending.topic || "" },
+      subjects
+    );
+    if (matched) setSubjectId(matched.id);
+  }, [subjects]);
 
   const phaseDuration = useCallback((p: Phase) => {
     return (p === "work" ? pomoCfg.work : p === "short" ? pomoCfg.short : pomoCfg.long) * 60;
@@ -262,25 +321,36 @@ export function TimerScreen() {
       notes: notes.trim(),
       topic: topic.trim(),
     };
+    const tempId = -Date.now();
     try {
-      await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) });
+      const res: any = await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) }, { queueOffline: true, tempId });
+      const activeSubj = subjects.find((s) => s.id === payload.subject_id);
+      const nextSess = res?.session || {
+        ...payload,
+        id: tempId,
+        subject_name: activeSubj?.name || null,
+        subject_color: activeSubj?.color || null,
+        created_at: ended.toISOString(),
+      };
+      mutateSWR<{ sessions: any[] }>(
+        "sessions",
+        (prev) => ({ sessions: [nextSess, ...(prev?.sessions || [])] }),
+        { revalidate: !res?._queued }
+      );
       if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      if (hasConfetti) {
-        setCelebrating(true);
-        setTimeout(() => setCelebrating(false), 2600);
+      if (res?._queued) {
+        Alert.alert("Saved Offline", "No connection — session queued locally and will auto-sync on reconnect.");
+      } else {
+        if (hasConfetti) {
+          setCelebrating(true);
+          setTimeout(() => setCelebrating(false), 2600);
+        }
+        Alert.alert(hasConfetti ? "Session Saved!" : "Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
       }
-      Alert.alert(hasConfetti ? "Session Saved!" : "Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
       setNotes("");
       if (!overrideSec) resetTimer();
     } catch (e: any) {
-      if (isTransientFetchError(e) || /5\d\d|interrupted/i.test(e?.message || "")) {
-        await queueSessionOffline(payload);
-        await refreshQueued();
-        Alert.alert("Saved Offline", "No connection — queued locally and will auto-sync later.");
-        if (!overrideSec) resetTimer();
-      } else {
-        Alert.alert("Could not save", e?.message || "Unknown error");
-      }
+      Alert.alert("Could not save", e?.message || "Unknown error");
     } finally {
       setSaving(false);
     }

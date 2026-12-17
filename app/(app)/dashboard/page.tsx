@@ -62,11 +62,16 @@ export default function DashboardPage() {
     const prev = goals;
     setGoalsData({ goals: [...goals, temp] } as any);
     try {
-      const { goal } = await api("/api/goals", { method: "POST", body: JSON.stringify({ title: gTitle, kind: gKind, target: Number(gTarget) }) }, { queueOffline: true });
-      setGoalsData({ goals: [...prev, goal] } as any);
+      const res: any = await api(
+        "/api/goals",
+        { method: "POST", body: JSON.stringify({ title: gTitle, kind: gKind, target: Number(gTarget) }) },
+        { queueOffline: true, tempId: temp.id }
+      );
+      if (!res?._queued && res?.goal) setGoalsData({ goals: [...prev, res.goal] } as any);
       setGoalModal(false);
       setGTitle("");
-      playSound("pop"); toast("Goal added", "success");
+      playSound("pop");
+      toast(res?._queued ? "Offline — goal saved, will sync" : "Goal added", "success");
     } catch (e: any) {
       setGoalsData({ goals: prev } as any);
       toast(e.message, "error");
@@ -79,8 +84,9 @@ export default function DashboardPage() {
     const prev = goals;
     setGoalsData({ goals: goals.filter((g: any) => g.id !== id) } as any);
     try {
-      await api(`/api/goals/${id}`, { method: "DELETE" }, { queueOffline: true });
-      playSound("delete"); toast("Goal removed", "success");
+      const res: any = await api(`/api/goals/${id}`, { method: "DELETE" }, { queueOffline: true });
+      playSound("delete");
+      toast(res?._queued ? "Offline — goal removal queued" : "Goal removed", "success");
     } catch (e: any) {
       setGoalsData({ goals: prev } as any);
       toast(e.message, "error");
@@ -89,10 +95,15 @@ export default function DashboardPage() {
 
   const useFreeze = async () => {
     try {
-      const r = await api(`/api/streak?offset=${-new Date().getTimezoneOffset()}`, { method: "POST", body: JSON.stringify({ action: "freeze" }) }, { queueOffline: true });
-      setStreakData(r as any);
-      reloadStats();
-      toast("Streak frozen \u2744\uFE0F Come back tomorrow!", "success");
+      const r: any = await api(`/api/streak?offset=${-new Date().getTimezoneOffset()}`, { method: "POST", body: JSON.stringify({ action: "freeze" }) }, { queueOffline: true });
+      if (r?._queued) {
+        setDashData((prev: any) => prev ? { ...prev, frozenToday: true, stock: Math.max(0, (prev.stock ?? 0) - 1) } : prev);
+        toast("Offline — streak freeze queued, will sync", "success");
+      } else {
+        setStreakData(r as any);
+        reloadStats();
+        toast("Streak frozen \u2744\uFE0F Come back tomorrow!", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }
@@ -100,10 +111,15 @@ export default function DashboardPage() {
 
   const unFreeze = async () => {
     try {
-      const r = await api(`/api/streak?offset=${-new Date().getTimezoneOffset()}`, { method: "POST", body: JSON.stringify({ action: "unfreeze" }) }, { queueOffline: true });
-      setStreakData(r as any);
-      reloadStats();
-      toast("Unfrozen — study today to keep the streak!", "success");
+      const r: any = await api(`/api/streak?offset=${-new Date().getTimezoneOffset()}`, { method: "POST", body: JSON.stringify({ action: "unfreeze" }) }, { queueOffline: true });
+      if (r?._queued) {
+        setDashData((prev: any) => prev ? { ...prev, frozenToday: false, stock: (prev.stock ?? 0) + 1 } : prev);
+        toast("Offline — unfreeze queued, will sync", "success");
+      } else {
+        setStreakData(r as any);
+        reloadStats();
+        toast("Unfrozen — study today to keep the streak!", "success");
+      }
     } catch (e: any) {
       toast(e.message, "error");
     }

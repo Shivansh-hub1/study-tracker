@@ -49,16 +49,19 @@ export function TasksSubjectsScreen() {
 
   const saveSubject = async () => {
     if (!sName.trim()) return;
+    const tempId = -Date.now();
     try {
       const payload = { name: sName.trim(), color: sColor, target_minutes: Number(sTarget) || 300 };
-      const res = await api<{ subject?: any }>("/api/subjects", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      const nextSub = res?.subject || { id: Date.now(), ...payload, total_sec: 0, session_count: 0 };
+      const res = await api<{ subject?: any; _queued?: boolean }>(
+        "/api/subjects",
+        { method: "POST", body: JSON.stringify(payload) },
+        { queueOffline: true, tempId }
+      );
+      const nextSub = res?.subject || { id: tempId, ...payload, total_sec: 0, session_count: 0 };
       setSubjModal(false);
       setSName("");
-      subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }));
+      subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }), { revalidate: !res?._queued });
+      if (res?._queued) Alert.alert("Saved Offline", "Subject queued and will auto-sync on reconnect.");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to create subject");
     }
@@ -72,10 +75,10 @@ export function TasksSubjectsScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await api(`/api/subjects/${id}`, { method: "DELETE" });
+            const res = await api<{ _queued?: boolean }>(`/api/subjects/${id}`, { method: "DELETE" }, { queueOffline: true });
             subSwr.mutate((prev) => ({
               subjects: (prev?.subjects || []).filter((s: any) => s.id !== id),
-            }));
+            }), { revalidate: !res?._queued });
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Could not delete subject");
           }
@@ -86,30 +89,35 @@ export function TasksSubjectsScreen() {
 
   const saveManualSession = async () => {
     const mins = Math.max(1, parseInt(mMin, 10) || 0);
+    const tempId = -Date.now();
     try {
+      const nowIso = new Date().toISOString();
       const payload = {
         subject_id: mSubjId,
         type: "manual",
+        started_at: new Date(Date.now() - mins * 60_000).toISOString(),
+        ended_at: nowIso,
         duration_sec: mins * 60,
         topic: mTopic.trim(),
         notes: mNotes.trim(),
       };
-      const res = await api<{ session?: any }>("/api/sessions", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      const res = await api<{ session?: any; _queued?: boolean }>(
+        "/api/sessions",
+        { method: "POST", body: JSON.stringify(payload) },
+        { queueOffline: true, tempId }
+      );
       const subj = subjects.find((s) => s.id === mSubjId);
       const nextSess = res?.session || {
-        id: Date.now(),
+        id: tempId,
         ...payload,
         subject_name: subj?.name || null,
         subject_color: subj?.color || null,
-        started_at: new Date().toISOString(),
       };
       setSessModal(false);
       setMTopic("");
       setMNotes("");
-      sessSwr.mutate((prev) => ({ sessions: [nextSess, ...(prev?.sessions || [])] }));
+      sessSwr.mutate((prev) => ({ sessions: [nextSess, ...(prev?.sessions || [])] }), { revalidate: !res?._queued });
+      if (res?._queued) Alert.alert("Saved Offline", "Session queued and will auto-sync on reconnect.");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save session");
     }
@@ -123,10 +131,10 @@ export function TasksSubjectsScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await api(`/api/sessions/${id}`, { method: "DELETE" });
+            const res = await api<{ _queued?: boolean }>(`/api/sessions/${id}`, { method: "DELETE" }, { queueOffline: true });
             sessSwr.mutate((prev) => ({
               sessions: (prev?.sessions || []).filter((se: any) => se.id !== id),
-            }));
+            }), { revalidate: !res?._queued });
           } catch (e: any) {
             Alert.alert("Error", e?.message || "Could not delete session");
           }

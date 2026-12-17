@@ -8,6 +8,7 @@ on:
       - "mobile/**"
       - "lib/achievements.ts"
       - "lib/expenses.ts"
+      - "lib/timetable.ts"
       - ".github/workflows/android-apk.yml"
 
 permissions:

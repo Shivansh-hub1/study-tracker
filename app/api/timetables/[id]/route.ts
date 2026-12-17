@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
+import { normalizeSlots } from "@/lib/timetable";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -16,15 +17,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const row = (await db.get("SELECT * FROM timetables WHERE id = ? AND user_id = ?", id, user.id)) as any;
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
+  const nextSlots = Array.isArray(body.slots) ? JSON.stringify(normalizeSlots(body.slots)) : null;
+  const nextConfig = body.config && typeof body.config === "object" ? JSON.stringify(body.config) : null;
   await db.run(
-    "UPDATE timetables SET name = COALESCE(?, name), slots = COALESCE(?, slots) WHERE id = ?",
+    "UPDATE timetables SET name = COALESCE(?, name), config = COALESCE(?, config), slots = COALESCE(?, slots) WHERE id = ?",
     body.name?.trim() || null,
-    body.slots ? JSON.stringify(body.slots) : null,
+    nextConfig,
+    nextSlots,
     id
   );
   const updated = (await db.get("SELECT * FROM timetables WHERE id = ?", id)) as any;
   const safe = (s: string, fb: any) => { try { return JSON.parse(s); } catch { return fb; } };
-  return NextResponse.json({ timetable: { ...updated, config: safe(updated.config, {}), slots: safe(updated.slots, []) } });
+  return NextResponse.json({ timetable: { ...updated, config: safe(updated.config, {}), slots: normalizeSlots(safe(updated.slots, [])) } });
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {

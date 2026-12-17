@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFetch, api, bustCache } from "@/lib/client";
+import { useFetch, api, bustCache, clearClientSession } from "@/lib/client";
 import { Spinner, Modal } from "@/components/ui";
 import { NAV_STYLES, THEMES, usePrefs, useTheme, useToast } from "@/components/Providers";
 import { isSoundEnabled, playSound, setSoundEnabled, soundEngine } from "@/lib/sounds";
@@ -335,13 +335,13 @@ export default function SettingsPage() {
     const prev = s;
     setData({ settings: { ...s, daily_email_time: emailTime } } as any);
     try {
-      const { settings } = await api("/api/settings", {
+      const res: any = await api("/api/settings", {
         method: "PATCH",
         body: JSON.stringify({ daily_email_time: emailTime }),
-      });
-      setData({ settings } as any);
+      }, { queueOffline: true });
+      if (res?.settings) setData({ settings: res.settings } as any);
       playSound("success");
-      toast("Daily email time saved", "success");
+      toast(res?._queued ? "Offline — email time saved, will sync" : "Daily email time saved", "success");
     } catch (e: any) {
       setData({ settings: prev } as any);
       toast(e.message, "error");
@@ -355,13 +355,13 @@ export default function SettingsPage() {
     const optimistic = { ...s, pomo_work: Number(work), pomo_short: Number(short), pomo_long: Number(long), pomo_rounds: Number(rounds), auto_next: autoNext ? 1 : 0 };
     setData({ settings: optimistic } as any);
     try {
-      const { settings } = await api("/api/settings", {
+      const res: any = await api("/api/settings", {
         method: "PATCH",
         body: JSON.stringify({ pomo_work: Number(work), pomo_short: Number(short), pomo_long: Number(long), pomo_rounds: Number(rounds), auto_next: autoNext }),
       }, { queueOffline: true });
-      setData({ settings } as any);
+      if (res?.settings) setData({ settings: res.settings } as any);
       playSound("success");
-      toast("Pomodoro defaults saved", "success");
+      toast(res?._queued ? "Offline — defaults saved, will sync" : "Pomodoro defaults saved", "success");
     } catch (e: any) {
       setData({ settings: prev } as any);
       toast(e.message, "error");
@@ -382,13 +382,13 @@ export default function SettingsPage() {
     const prev = s;
     setData({ settings: { ...s, daily_target_min: targetVal, week_start: weekStart } } as any);
     try {
-      const { settings } = await api("/api/settings", {
+      const res: any = await api("/api/settings", {
         method: "PATCH",
         body: JSON.stringify({ dailyTargetMin: targetVal, week_start: weekStart }),
       }, { queueOffline: true });
-      setData({ settings } as any);
+      if (res?.settings) setData({ settings: res.settings } as any);
       playSound("success");
-      toast("Study preferences saved", "success");
+      toast(res?._queued ? "Offline — study preferences saved, will sync" : "Study preferences saved", "success");
     } catch (e: any) {
       setData({ settings: prev } as any);
       toast(e.message, "error");
@@ -478,7 +478,8 @@ export default function SettingsPage() {
 
   const logout = async () => {
     playSound("whoosh");
-    await fetch("/api/auth/logout", { method: "POST" });
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+    clearClientSession();
     toast("Signed out. See you soon!", "success");
     router.push("/login");
     router.refresh();
@@ -523,6 +524,7 @@ export default function SettingsPage() {
     setDpdpBusy(true);
     try {
       await api("/api/account", { method: "DELETE", body: JSON.stringify({ confirm: eraseText.trim() }) });
+      clearClientSession();
       playSound("whoosh");
       toast("Your account and personal data have been erased.", "success");
       setEraseOpen(false);

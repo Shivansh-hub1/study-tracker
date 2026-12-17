@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
+import { applyRoadmapOptimistic } from "../../../lib/offline-sync";
 import { useSWR } from "../swr";
 import { fmtMinutes, TABULAR } from "../theme";
 import { BadgePill, Btn, Card, EmptyState, ProgressBar, ScreenHeader, SegmentedControl } from "../ui";
@@ -30,9 +31,13 @@ export function RoadmapsScreen() {
 
   const updateTopic = async (ep: string, body: any) => {
     try {
-      const res = await api(ep, { method: "PATCH", body: JSON.stringify(body) });
-      if (ep === "/api/dsa") dsaSwr.mutate(res, { revalidate: false });
-      else webSwr.mutate(res, { revalidate: false });
+      const res = await api(ep, { method: "PATCH", body: JSON.stringify(body) }, { queueOffline: true });
+      const swr = ep === "/api/dsa" ? dsaSwr : webSwr;
+      if (res?._queued) {
+        swr.mutate((prev: any) => applyRoadmapOptimistic(prev, "PATCH", body), { revalidate: false });
+      } else {
+        swr.mutate(res, { revalidate: false });
+      }
     } catch (e: any) {
       Alert.alert("Update failed", e?.message || "Could not update");
     }
@@ -40,9 +45,13 @@ export function RoadmapsScreen() {
 
   const postAction = async (ep: string, body: any) => {
     try {
-      const res = await api(ep, { method: "POST", body: JSON.stringify(body) });
-      if (ep === "/api/dsa") dsaSwr.mutate(res, { revalidate: false });
-      else webSwr.mutate(res, { revalidate: false });
+      const res = await api(ep, { method: "POST", body: JSON.stringify(body) }, { queueOffline: true });
+      const swr = ep === "/api/dsa" ? dsaSwr : webSwr;
+      if (res?._queued) {
+        swr.mutate((prev: any) => applyRoadmapOptimistic(prev, "POST", body), { revalidate: false });
+      } else {
+        swr.mutate(res, { revalidate: false });
+      }
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Action failed");
     }

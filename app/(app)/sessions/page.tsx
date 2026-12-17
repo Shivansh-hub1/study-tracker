@@ -189,7 +189,18 @@ export default function SessionsPage() {
         try { window.dispatchEvent(new Event("ff:session-saved")); } catch {}
         playSound("success");
       } else {
-        const res: any = await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) }, { queueOffline: true });
+        const tempId = -Date.now();
+        const subj = subjects.find((s: any) => s.id === payload.subject_id);
+        const optimisticRow = {
+          id: tempId,
+          ...payload,
+          ended_at: new Date(started.getTime() + durSec * 1000).toISOString(),
+          subject_name: subj?.name ?? null,
+          subject_color: subj?.color ?? null,
+          created_at: new Date().toISOString(),
+        };
+        setData({ sessions: [optimisticRow, ...prev] } as any);
+        const res: any = await api("/api/sessions", { method: "POST", body: JSON.stringify(payload) }, { queueOffline: true, tempId });
         if (res?._queued) {
           toast("No internet — session saved on this device, will sync", "success");
         } else {

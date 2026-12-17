@@ -1,7 +1,6 @@
-// Service Worker for FocusFlow PWA
-// Provides offline support, caching, and background sync
+// Service Worker for FocusFlow PWA & Desktop Shell
+// Provides full offline page shell caching, static chunk caching, and clean auth handling.
 
-// Self-unregister and bypass SW if running under legacy vercel.app domain
 if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostname.endsWith(".vercel.app")) {
   self.addEventListener("install", () => self.skipWaiting());
   self.addEventListener("activate", (event) => {
@@ -9,16 +8,10 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
       self.registration.unregister().then(() => self.clients.claim())
     );
   });
-  // Do not register any fetch listener on legacy domain so requests hit Vercel 308 redirect directly
 } else {
-  const CACHE_NAME = "focusflow-v9";
-  const STATIC_ASSETS = [
+  const CACHE_NAME = "focusflow-v11";
+  const PUBLIC_PRECACHE = [
     "/",
-    "/dsa",
-    "/webdev",
-    "/expenses",
-    "/progress",
-    "/achievements",
     "/timer",
     "/about",
     "/privacy",
@@ -28,19 +21,33 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     "/opengraph-image",
   ];
 
-  const AUTH_PAGES = [
-    "/login", "/signup", "/forgot", "/reset",
-    "/dashboard", "/expenses", "/settings", "/sessions", "/subjects", "/shop", "/admin", "/room",
+  // Public auth screens stay strictly network-only so login/signup redirects never loop.
+  const SIGN_IN_PAGES = ["/login", "/signup", "/forgot", "/reset"];
+
+  const CORE_APP_ROUTES = [
+    "/dashboard",
+    "/timer",
+    "/timetable",
+    "/subjects",
+    "/sessions",
+    "/expenses",
+    "/dsa",
+    "/webdev",
+    "/progress",
+    "/achievements",
+    "/settings",
+    "/shop",
   ];
+
+  let warmedSession = false;
 
   self.addEventListener("install", (event) => {
     event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) => {
-        // allSettled: one failing URL must not break offline support entirely
-        return Promise.allSettled(
-          STATIC_ASSETS.map((url) => cache.add(new Request(url, { credentials: "same-origin" })))
-        );
-      })
+      caches.open(CACHE_NAME).then((cache) =>
+        Promise.allSettled(
+          PUBLIC_PRECACHE.map((url) => cache.add(new Request(url, { credentials: "same-origin" })))
+        )
+      )
     );
     self.skipWaiting();
   });
@@ -48,73 +55,127 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
   self.addEventListener("activate", (event) => {
     event.waitUntil(
       (async () => {
-        // Navigation preload: the network request starts WHILE the worker boots —
-        // removes the SW-startup delay from every page open.
         if (self.registration.navigationPreload) {
-          try { await self.registration.navigationPreload.enable(); } catch { /* not supported */ }
+          try { await self.registration.navigationPreload.enable(); } catch {}
         }
-        await caches.keys().then((cacheNames) => {
-          return Promise.all(
-            cacheNames
-              .filter((name) => name !== CACHE_NAME)
-              .map((name) => caches.delete(name))
-          );
-        });
+        const cacheNames = await caches.keys();
+        await Promise.all(
+          cacheNames
+            .filter((name) => name !== CACHE_NAME)
+            .map((name) => caches.delete(name))
+        );
       })()
     );
     self.clients.claim();
   });
 
+  self.addEventListener("message", (event) => {
+    const type = event.data?.type;
+    if (type === "PREWARM_APP" && !warmedSession) {
+      warmedSession = true;
+      event.waitUntil(prewarmRoutesAndAssets());
+    } else if (type === "LOGOUT") {
+      warmedSession = false;
+      event.waitUntil(clearHtmlCache());
+    }
+  });
+
+  async function clearHtmlCache() {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const keys = await cache.keys();
+      await Promise.all(
+        keys
+          .filter((req) => {
+            const u = new URL(req.url);
+            return !u.pathname.startsWith("/_next/") && !/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff2|woff|ttf|webp|avif)$/.test(u.pathname);
+          })
+          .map((req) => cache.delete(req))
+      );
+    } catch {}
+  }
+
+  async function cacheAssetsFromHtml(cache, html) {
+    const matches = html.match(/\/_next\/static\/[^"'\s<>)]+\.(?:js|css|woff2)/g);
+    if (!matches || !matches.length) return;
+    const unique = Array.from(new Set(matches)).slice(0, 60);
+    await Promise.allSettled(
+      unique.map(async (assetPath) => {
+        const hit = await cache.match(assetPath);
+        if (!hit) {
+          const res = await fetch(assetPath, { credentials: "same-origin" });
+          if (res.ok) await cache.put(assetPath, res);
+        }
+      })
+    );
+  }
+
+  async function prewarmRoutesAndAssets() {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      for (const route of CORE_APP_ROUTES) {
+        try {
+          const res = await fetch(route, { credentials: "same-origin" });
+          const finalPath = new URL(res.url || `${self.location.origin}${route}`).pathname;
+          if (!res.ok || res.redirected || SIGN_IN_PAGES.includes(finalPath)) continue;
+          const clone = res.clone();
+          await cache.put(new Request(route, { credentials: "same-origin" }), res);
+          const html = await clone.text();
+          await cacheAssetsFromHtml(cache, html);
+        } catch {}
+      }
+    } catch {}
+  }
+
   self.addEventListener("fetch", (event) => {
     const { request } = event;
     const url = new URL(request.url);
 
-    // Skip non-GET requests
     if (request.method !== "GET") return;
-
-    // Skip cross-origin requests
     if (url.origin !== location.origin) return;
-
-    // Skip API routes - let them go to network
     if (url.pathname.startsWith("/api/")) return;
 
-    // Auth-gated pages must ALWAYS hit the network so the server can redirect:
-    // logged-in users are redirected away from /login, logged-out users to it.
-    // Serving these from cache caused an endless re-login loop in the installed PWA.
-    // (Offline they fall back to the /offline page instead of a browser error.)
-    if (AUTH_PAGES.some((p) => url.pathname === p)) {
-      event.respondWith(
-        fetch(request).catch(() =>
-          caches.match("/offline").then((r) => r || new Response("Offline", { status: 503 }))
-        )
-      );
+    // Login/signup pages must hit network directly so auth redirects stay accurate.
+    if (SIGN_IN_PAGES.some((p) => url.pathname === p || url.pathname.startsWith(p + "/"))) {
+      if (request.mode === "navigate") {
+        event.respondWith(
+          fetch(request).catch(() =>
+            caches.match("/offline").then((r) => r || new Response("Offline", { status: 503 }))
+          )
+        );
+      }
       return;
     }
 
-    // Determine cache strategy
     const isStaticAsset =
+      url.pathname.startsWith("/_next/static/") ||
       url.pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff2|woff|ttf|eot|webp|avif)$/) ||
-      url.pathname === "/opengraph-image";
-
-    const isPage = !isStaticAsset && !url.pathname.startsWith("/api/");
+      url.pathname === "/opengraph-image" ||
+      url.pathname === "/manifest.webmanifest";
 
     if (isStaticAsset) {
-      // Cache first for static assets
-      event.respondWith(cacheFirst(request, CACHE_NAME));
-    } else if (isPage) {
-      // Network first for HTML pages so new deploys take effect immediately, cache fallback when offline
-      event.respondWith(networkFirst(request, event, CACHE_NAME));
+      event.respondWith(cacheFirst(request));
+      return;
+    }
+
+    // Let Next.js App Router RSC soft navigations fall back to MPA navigation when offline
+    if (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc")) {
+      return;
+    }
+
+    if (request.mode === "navigate" || request.headers.get("accept")?.includes("text/html")) {
+      event.respondWith(networkFirstPage(request, event, url));
     }
   });
 
-  async function cacheFirst(request, cacheName) {
+  async function cacheFirst(request) {
     const cached = await caches.match(request);
     if (cached) return cached;
 
     try {
       const response = await fetch(request);
       if (response.ok) {
-        const cache = await caches.open(cacheName);
+        const cache = await caches.open(CACHE_NAME);
         cache.put(request, response.clone());
       }
       return response;
@@ -123,88 +184,56 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     }
   }
 
-  async function networkFirst(request, event, cacheName) {
+  async function networkFirstPage(request, event, url) {
+    const cacheKey = new Request(url.pathname, { credentials: "same-origin" });
     try {
       const response = (await event.preloadResponse) || (await fetch(request));
+      if (response && response.status >= 502 && response.status <= 504) {
+        throw new Error(`Upstream ${response.status}`);
+      }
       if (response && response.ok && !response.redirected) {
-        const cache = await caches.open(cacheName);
-        cache.put(request, response.clone());
+        const finalPath = new URL(response.url || request.url).pathname;
+        if (!SIGN_IN_PAGES.some((p) => finalPath === p || finalPath.startsWith(p + "/"))) {
+          const cache = await caches.open(CACHE_NAME);
+          const clone = response.clone();
+          cache.put(cacheKey, clone);
+          // Opportunistically cache referenced _next/static chunks on navigation
+          response.clone().text().then((html) => cacheAssetsFromHtml(cache, html)).catch(() => {});
+        }
       }
       return response;
     } catch {
-      const cached = await caches.match(request);
-      return cached || caches.match("/offline").then((r) => r || new Response("Offline", { status: 503 }));
+      const cached = (await caches.match(cacheKey)) || (await caches.match(request));
+      if (cached) return cached;
+      // Fallback to cached dashboard shell or offline notice
+      return (
+        (await caches.match("/offline")) ||
+        new Response("Offline", { status: 503 })
+      );
     }
-  }
-
-  // Background sync for offline session logging
-  self.addEventListener("sync", (event) => {
-    if (event.tag === "sync-sessions") {
-      event.waitUntil(syncSessions());
-    }
-  });
-
-  async function syncSessions() {
-    try {
-      const db = await openDB();
-      const tx = db.transaction("pendingSessions", "readwrite");
-      const store = tx.objectStore("pendingSessions");
-      const sessions = await store.getAll();
-
-      for (const session of sessions) {
-        try {
-          await fetch("/api/sessions", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(session.data),
-          });
-          await store.delete(session.id);
-        } catch {
-          // Keep in queue for next sync
-        }
-      }
-    } catch {
-      // IndexedDB not available or other error
-    }
-  }
-
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open("FocusFlowOffline", 1);
-      request.onupgradeneeded = (event) => {
-        const db = event.target.result;
-        if (!db.objectStoreNames.contains("pendingSessions")) {
-          db.createObjectStore("pendingSessions", { keyPath: "id", autoIncrement: true });
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
   }
 
   // Push notifications
   self.addEventListener("push", (event) => {
     if (!event.data) return;
-
     const data = event.data.json();
-    const options = {
-      body: data.body,
-      icon: "/icon-192.png",
-      badge: "/icon-72.png",
-      vibrate: [200, 100, 200],
-      data: { url: data.url || "/" },
-      actions: [
-        { action: "open", title: "Open FocusFlow" },
-        { action: "dismiss", title: "Dismiss" },
-      ],
-    };
-
-    event.waitUntil(self.registration.showNotification(data.title, options));
+    event.waitUntil(
+      self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: "/icon-192.png",
+        badge: "/icon-72.png",
+        vibrate: [200, 100, 200],
+        data: { url: data.url || "/" },
+        actions: [
+          { action: "open", title: "Open FocusFlow" },
+          { action: "dismiss", title: "Dismiss" },
+        ],
+      })
+    );
   });
 
   self.addEventListener("notificationclick", (event) => {
     event.notification.close();
-
     if (event.action === "open" || !event.action) {
       event.waitUntil(
         clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {

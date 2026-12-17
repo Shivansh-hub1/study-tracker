@@ -7,6 +7,8 @@ import {
   Coffee, Moon, Zap, Flag, BookOpen, Check, Route, History, Sparkles, Clock, Users,
 } from "lucide-react";
 import { useFetch, api, bustCache } from "@/lib/client";
+import { applyRoadmapOptimistic } from "@/lib/offline-sync";
+import { resolveSubjectForSlot } from "@/lib/timetable";
 import { fmtClock } from "@/lib/utils";
 import { usePrefs, useToast } from "@/components/Providers";
 import { soundEngine } from "@/lib/sounds";
@@ -43,8 +45,8 @@ export default function TimersPage() {
   const { tabTimer, zenFocus } = usePrefs();
   const { data: subjectsData } = useFetch("/api/subjects");
   const { data: settingsData } = useFetch("/api/settings");
-  const { data: dsaData, reload: reloadDsa } = useFetch("/api/dsa");
-  const { data: webData, reload: reloadWeb } = useFetch("/api/webdev");
+  const { data: dsaData, reload: reloadDsa, setData: setDsaData } = useFetch("/api/dsa");
+  const { data: webData, reload: reloadWeb, setData: setWebData } = useFetch("/api/webdev");
   const { data: shopData } = useFetch("/api/shop");
   const subjects = subjectsData?.subjects || [];
   const settings = settingsData?.settings;
@@ -56,6 +58,8 @@ export default function TimersPage() {
   const [cdMin, setCdMin] = useState("45");
   const [notif, setNotif] = useState(false);
   const completedRef = useRef(false);
+  const appliedSearchRef = useRef("");
+  const pendingSubjRef = useRef<{ subjectId: number | null; subjectName: string } | null>(null);
 
   const dsaTopics: any[] = dsaData?.topics || [];
   const webTopics: any[] = webData?.topics || [];
@@ -90,6 +94,9 @@ export default function TimersPage() {
       if (raw) {
         const saved: Persisted = { ...DEFAULT_P, ...JSON.parse(raw) };
         setMode(saved.mode);
+        if (saved.mode === "countdown" && saved.durationMs > 0) {
+          setCdMin(String(Math.max(1, Math.round(saved.durationMs / 60000))));
+        }
         if (saved.status === "running" && saved.mode !== "stopwatch" && saved.endsAt && saved.endsAt <= Date.now()) {
           saved.remainingMs = 0;
           persist(saved);
@@ -117,19 +124,83 @@ export default function TimersPage() {
     });
   }, [hydrated, settings, pomoWork, pomoShort, pomoLong]);
 
+  // Apply launch preset from Timetable / Roadmaps (?mode=countdown&minutes=...&subject=...&topic=...&autostart=1)
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const taskParam = params.get("task");
-    const subjectParam = params.get("subject");
-    if (taskParam) {
-      setP((prev) => ({ ...prev, topic: taskParam }));
+    if (!hydrated || typeof window === "undefined") return;
+    const search = window.location.search;
+    if (!search || appliedSearchRef.current === search) return;
+    const params = new URLSearchParams(search);
+    const rawMode = params.get("mode");
+    const rawMin = params.get("minutes") || params.get("min");
+    const rawSid = params.get("subjectId") || params.get("subject_id");
+    const subjectParam = params.get("subject") || "";
+    const topicParam = params.get("topic") ?? params.get("task");
+    const autoStart = params.get("autostart") === "1" || params.get("start") === "1";
+
+    if (!rawMode && !rawMin && !rawSid && !subjectParam && topicParam === null && !autoStart) return;
+    appliedSearchRef.current = search;
+
+    const minNum = Number(rawMin);
+    const validMin = Number.isFinite(minNum) && minNum >= 1 ? Math.min(600, Math.round(minNum)) : null;
+    const nextMode: Mode =
+      rawMode === "pomodoro" || rawMode === "stopwatch" || rawMode === "countdown"
+        ? rawMode
+        : rawMode === "timer"
+          ? "countdown"
+          : validMin
+            ? "countdown"
+            : mode;
+
+    const sidNum = Number(rawSid);
+    const sidValid = Number.isFinite(sidNum) && sidNum > 0 ? sidNum : null;
+    const matched = subjects.length > 0
+      ? resolveSubjectForSlot({ subjectId: sidValid, subjectName: subjectParam, title: topicParam || "" }, subjects)
+      : null;
+    const nextSubjectId = matched ? matched.id : sidValid;
+    if (!matched && (subjectParam || topicParam)) {
+      pendingSubjRef.current = { subjectId: sidValid, subjectName: subjectParam || topicParam || "" };
+    } else if (typeof window !== "undefined") {
+      try { window.history.replaceState(null, "", "/timer"); } catch {}
     }
-    if (subjectParam && subjects.length > 0) {
-      const match = subjects.find((s: any) => s.name.toLowerCase().includes(subjectParam.toLowerCase()));
-      if (match) setP((prev) => ({ ...prev, subjectId: match.id }));
+
+    const durMs =
+      nextMode === "stopwatch"
+        ? 0
+        : nextMode === "countdown"
+          ? (validMin ?? (Number(cdMin) || 45)) * 60000
+          : pomoWork;
+
+    completedRef.current = false;
+    setMode(nextMode);
+    if (nextMode === "countdown" && validMin) setCdMin(String(validMin));
+    persist({
+      ...DEFAULT_P,
+      mode: nextMode,
+      status: autoStart ? "running" : "idle",
+      subjectId: nextSubjectId,
+      topic: topicParam !== null ? topicParam : "",
+      durationMs: durMs,
+      remainingMs: durMs,
+      endsAt: autoStart && nextMode !== "stopwatch" ? Date.now() + durMs : null,
+      startedAt: autoStart && nextMode === "stopwatch" ? Date.now() : null,
+    });
+  }, [hydrated, pomoWork]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Finish resolving subject name from URL once /api/subjects arrives without resetting active countdown
+  useEffect(() => {
+    if (!hydrated || !pendingSubjRef.current || subjects.length === 0) return;
+    const pending = pendingSubjRef.current;
+    pendingSubjRef.current = null;
+    const matched = resolveSubjectForSlot({ subjectId: pending.subjectId, subjectName: pending.subjectName }, subjects);
+    if (matched) {
+      setP((cur) => {
+        const next = { ...cur, subjectId: matched.id };
+        try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch {}
+        return next;
+      });
     }
-  }, [subjects]);
+    try { window.history.replaceState(null, "", "/timer"); } catch {}
+  }, [hydrated, subjects]);
 
   useEffect(() => {
     setNotif(typeof Notification !== "undefined" && Notification.permission === "granted");
@@ -210,7 +281,7 @@ export default function TimersPage() {
       if (!p.topic || p.topic === prev) {
         if (want && p.topic !== want) persist({ ...p, topic: want });
       }
-    } else if (!isDsa && !isWeb && p.topic) {
+    } else if (!isDsa && !isWeb && prev && p.topic === prev) {
       persist({ ...p, topic: "" });
     }
   }, [hydrated, dsaData, webData, isDsa, isWeb, currentDsaTitle, currentWebTitle, p.topic, p.subjectId, persist]);
@@ -271,7 +342,7 @@ export default function TimersPage() {
             duration_sec: seconds,
             started_at: new Date(Date.now() - durMs).toISOString(),
             ended_at: new Date().toISOString(),
-            notes: (type === "pomodoro" ? `Pomodoro (${p.phase === "work" ? "focus" : "break"})` : `${type} session`) + (p.topic && selLecture ? ` · ${selLecture.title}` : ""),
+            notes: (type === "pomodoro" ? `Pomodoro (${p.phase === "work" ? "focus" : "break"})` : `${type} session`) + (p.topic && selLecture ? ` · ${selLecture.title}` : p.topic ? ` · ${p.topic}` : ""),
             topic: p.topic || "",
           }),
         }, { queueOffline: true });
@@ -441,8 +512,13 @@ export default function TimersPage() {
       soundEngine.click();
       const next = Math.max(0, Math.min(selLectures.length, selLectureIdx + dir));
       try {
-        await api(journeyEndpoint, { method: "PATCH", body: JSON.stringify({ key: selTopic.key, lecture_idx: next }) }, { queueOffline: true });
-        await (isDsa ? reloadDsa() : reloadWeb());
+        const res: any = await api(journeyEndpoint, { method: "PATCH", body: JSON.stringify({ key: selTopic.key, lecture_idx: next }) }, { queueOffline: true });
+        if (res?._queued) {
+          (isDsa ? setDsaData : setWebData)((prev: any) => applyRoadmapOptimistic(prev, "PATCH", { key: selTopic.key, lecture_idx: next }));
+          toast("Offline — lecture progress saved, will sync", "success");
+        } else {
+          await (isDsa ? reloadDsa() : reloadWeb());
+        }
         soundEngine.topicComplete();
       } catch (e: any) {
         soundEngine.error();
@@ -627,9 +703,14 @@ export default function TimersPage() {
                 {p.status === "running" ? (mode === "stopwatch" ? "Tracking" : `${curPhaseMeta.label || "Focusing"} • ${Math.ceil(remaining/60000)}m left`) : p.status === "paused" ? "Paused" : "Ready to focus"}
               </span>
             </div>
-            {p.status === "idle" && (
+            {p.status === "idle" && !p.topic && (
               <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, display: "flex", gap: 4, alignItems: "center", justifyContent: "center" }}>
                 <Sparkles size={12} /> Pick a subject below & start
+              </div>
+            )}
+            {p.topic && !isDsa && !isWeb && (
+              <div className="badge" style={{ marginTop: 8, maxWidth: 230, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }} title={p.topic}>
+                {p.topic}
               </div>
             )}
           </div>
