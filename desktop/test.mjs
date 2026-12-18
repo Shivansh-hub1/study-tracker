@@ -51,10 +51,12 @@ for (const expected of ["/dashboard", "/timer", "/timetable", "/subjects", "/dsa
   assert.ok(routeSet.has(expected), `Expected quick-jump route ${expected}`);
 }
 
-// 6. Desktop package version & icon assets exist with valid PNG & ICO signatures
+// 6. Desktop package metadata (required by Windows NSIS & Linux deb/AppImage CI) + icon binaries
 const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "package.json"), "utf8"));
 assert.match(pkg.version, /^\d+\.\d+\.\d+$/, "package.json must declare a valid semver version");
-assert.equal(pkg.version, "1.1.0", "Desktop package must reflect updated v1.1.0 build");
+assert.equal(pkg.version, "1.2.0", "Desktop package must reflect updated v1.2.0 build");
+assert.ok(typeof pkg.homepage === "string" && pkg.homepage.startsWith("https://"), "homepage required for Linux .deb packaging");
+assert.ok(/@/.test(String(pkg.author || "")), "author email required for Linux .deb packaging");
 
 const assetsDir = path.join(import.meta.dirname, "assets");
 const pngHead = fs.readFileSync(path.join(assetsDir, "icon.png")).subarray(0, 4);

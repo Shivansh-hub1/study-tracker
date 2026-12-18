@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useFetch, api, bustCache } from "@/lib/client";
 import { applyRoadmapOptimistic } from "@/lib/offline-sync";
+import { computeTimerSplit } from "@/lib/timer-session";
 import { resolveSubjectForSlot } from "@/lib/timetable";
 import { fmtClock } from "@/lib/utils";
 import { usePrefs, useToast } from "@/components/Providers";
@@ -24,6 +25,7 @@ type Persisted = {
   endsAt: number | null;
   remainingMs: number;
   durationMs: number;
+  baseDurationMs?: number;
   phase: Phase;
   round: number;
   startedAt: number | null;
@@ -94,8 +96,8 @@ export default function TimersPage() {
       if (raw) {
         const saved: Persisted = { ...DEFAULT_P, ...JSON.parse(raw) };
         setMode(saved.mode);
-        if (saved.mode === "countdown" && saved.durationMs > 0) {
-          setCdMin(String(Math.max(1, Math.round(saved.durationMs / 60000))));
+        if (saved.mode === "countdown" && (saved.baseDurationMs || saved.durationMs) > 0) {
+          setCdMin(String(Math.max(1, Math.round((saved.baseDurationMs || saved.durationMs) / 60000))));
         }
         if (saved.status === "running" && saved.mode !== "stopwatch" && saved.endsAt && saved.endsAt <= Date.now()) {
           saved.remainingMs = 0;
@@ -382,7 +384,7 @@ export default function TimersPage() {
             finishedWork ? `Time for a ${nextPhase === "long" ? "long" : "short"} break.` : `Round ${nextRound + 1} — back to it!`
           );
           persist({
-            ...cur, phase: nextPhase, round: nextRound, durationMs: nextDur, remainingMs: nextDur,
+            ...cur, phase: nextPhase, round: nextRound, durationMs: nextDur, remainingMs: nextDur, baseDurationMs: undefined,
             endsAt: autoNext ? Date.now() + nextDur : null,
             status: autoNext ? "running" : "paused",
           });
@@ -391,10 +393,11 @@ export default function TimersPage() {
             if (nextPhase === "work") soundEngine.pomodoroStart();
           }
         } else if (cur.mode === "countdown") {
+          const restoreDur = cur.baseDurationMs || cur.durationMs;
           logSession(cur.durationMs, "timer");
           soundEngine.countdownComplete();
           notify("Timer finished", `Great — ${fmtClock(Math.round(cur.durationMs / 1000))} logged.`);
-          persist({ ...cur, status: "idle", remainingMs: cur.durationMs, endsAt: null });
+          persist({ ...cur, status: "idle", durationMs: restoreDur, remainingMs: restoreDur, baseDurationMs: undefined, endsAt: null });
         }
       },
       [logSession, notify, persist, pomoWork, pomoShort, pomoLong, pomoRounds, autoNext]
@@ -464,8 +467,10 @@ export default function TimersPage() {
       if (mode === "stopwatch") {
         persist({ ...p, status: "idle", accumMs: 0, startedAt: null, laps: [] });
       } else {
-        const dur = mode === "pomodoro" ? (p.phase === "work" ? pomoWork : p.phase === "short" ? pomoShort : pomoLong) : Number(cdMin) * 60000;
-        persist({ ...p, status: "idle", remainingMs: dur, durationMs: dur, endsAt: null });
+        const dur = mode === "pomodoro"
+          ? (p.phase === "work" ? pomoWork : p.phase === "short" ? pomoShort : pomoLong)
+          : (p.baseDurationMs ?? Number(cdMin) * 60000);
+        persist({ ...p, status: "idle", remainingMs: dur, durationMs: dur, baseDurationMs: undefined, endsAt: null });
       }
     };
 
@@ -477,7 +482,38 @@ export default function TimersPage() {
   const setCountdown = (min: number) => {
       soundEngine.click();
       setCdMin(String(min));
-      persist({ ...p, mode: "countdown", status: "idle", remainingMs: min * 60000, durationMs: min * 60000, endsAt: null });
+      persist({ ...p, mode: "countdown", status: "idle", remainingMs: min * 60000, durationMs: min * 60000, baseDurationMs: min * 60000, endsAt: null });
+    };
+
+    const timedSplit = isTimed && (mode === "countdown" || p.phase === "work")
+      ? computeTimerSplit(p.durationMs, remaining)
+      : null;
+
+    const logCompletedAndContinue = async () => {
+      const snapNow = Date.now();
+      const remNow = p.status === "running" && p.endsAt ? Math.max(0, p.endsAt - snapNow) : p.remainingMs;
+      const liveSplit = computeTimerSplit(p.durationMs, remNow);
+      if (!liveSplit.canSplit) {
+        if (liveSplit.leftMs < 1000 && liveSplit.completedMs >= 10_000) {
+          finishPhase(p);
+          return;
+        }
+        toast("Focus at least 10 seconds before logging completed time", "info");
+        return;
+      }
+      soundEngine.click();
+      completedRef.current = false;
+      const sessionType = mode === "pomodoro" ? "pomodoro" : "timer";
+      persist({
+        ...p,
+        status: "running",
+        durationMs: liveSplit.leftMs,
+        remainingMs: liveSplit.leftMs,
+        baseDurationMs: p.baseDurationMs ?? p.durationMs,
+        endsAt: snapNow + liveSplit.leftMs,
+      });
+      if (mode === "pomodoro") soundEngine.pomodoroStart();
+      await logSession(liveSplit.completedMs, sessionType);
     };
 
     const stopStopwatch = async () => {
@@ -734,11 +770,24 @@ export default function TimersPage() {
               )}
             </>
           ) : (
-            p.status === "running" ? (
-              <button className="btn btn-primary btn-lg pulse" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow)" }}><Pause size={20} /> Pause</button>
-            ) : (
-              <button className="btn btn-primary btn-lg" onClick={start} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, background: "var(--accent-grad)", boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Play size={20} /> {p.status === "paused" ? "Resume" : "Start Focus"}</button>
-            )
+            <>
+              {p.status === "running" ? (
+                <button className="btn btn-primary btn-lg pulse" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow)" }}><Pause size={20} /> Pause</button>
+              ) : (
+                <button className="btn btn-primary btn-lg" onClick={start} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, background: "var(--accent-grad)", boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Play size={20} /> {p.status === "paused" ? "Resume" : "Start Focus"}</button>
+              )}
+              {timedSplit && p.status !== "idle" && timedSplit.leftMs >= 1000 && (
+                <button
+                  className="btn btn-lg"
+                  onClick={logCompletedAndContinue}
+                  disabled={!timedSplit.canSplit}
+                  title={timedSplit.canSplit ? "Log completed time and restart fresh from the time left" : "Focus at least 10 seconds to log completed time"}
+                  style={{ borderRadius: 14, fontWeight: 700, opacity: timedSplit.canSplit ? 1 : 0.55 }}
+                >
+                  <Check size={16} /> Log {fmtClock(timedSplit.completedSec)} &amp; Continue
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -909,6 +958,7 @@ export default function TimersPage() {
             {[
               { icon: <TimerIcon size={14} style={{ color: "var(--accent)" }} />, text: "Completed pomodoro focus blocks log automatically." },
               { icon: <Clock size={14} style={{ color: "var(--accent)" }} />, text: "Finished countdowns log their full duration." },
+              { icon: <RotateCcw size={14} style={{ color: "var(--accent)" }} />, text: "Press Log & Continue mid-timer to save elapsed time and restart fresh from remaining time." },
               { icon: <Check size={14} style={{ color: "var(--accent)" }} />, text: "Press Done on the stopwatch to log elapsed time." },
             ].map((item, i) => (
               <div key={i} style={{ display: "flex", gap: 10, fontSize: 13, color: "var(--muted)", lineHeight: 1.5 }}>

@@ -186,6 +186,7 @@ function buildTrayMenu() {
       },
     },
     { type: "separator" },
+    { label: "Reload Latest Web App", click: () => { showWindow(); mainWin?.webContents.reloadIgnoringCache(); } },
     { label: "Check for Updates", click: () => shell.openExternal(DEFAULT_RELEASES_URL) },
     { label: "Quit FocusFlow", click: () => { isQuitting = true; app.quit(); } },
   ]);
@@ -376,6 +377,10 @@ function registerIpc() {
     if (!allowSender(event)) throw new Error("Untrusted origin");
     return shell.openExternal(DEFAULT_RELEASES_URL);
   });
+}
+
+if (process.env.FOCUSFLOW_SMOKE === "1") {
+  app.setPath("userData", path.join(app.getPath("temp"), `focusflow-smoke-${process.pid}`));
 }
 
 if (!app.requestSingleInstanceLock()) {

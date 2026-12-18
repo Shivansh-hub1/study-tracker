@@ -8,6 +8,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api, OfflineSessionPayload, peekCache } from "../api";
 import { mutateSWR, useSWR } from "../swr";
+import { computeTimerSplit } from "../../../lib/timer-session";
 import { resolveSubjectForSlot } from "../../../lib/timetable";
 import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
@@ -47,6 +48,7 @@ export function TimerScreen() {
 
   const [running, setRunning] = useState(false);
   const [sec, setSec] = useState(25 * 60);
+  const [blockTotalSec, setBlockTotalSec] = useState(() => (peekCache<any>("settings")?.settings?.pomo_work || 25) * 60);
   const [saving, setSaving] = useState(false);
   const [laps, setLaps] = useState<number[]>([]);
   const [ambientOn, setAmbientOn] = useState(uiPrefs.ambientAudio);
@@ -104,7 +106,11 @@ export function TimerScreen() {
         autoNext: s.auto_next === 1,
       };
       setPomoCfg(cfg);
-      if (!running && mode === "pomodoro" && phase === "work") setSec(cfg.work * 60);
+      if (!running && mode === "pomodoro" && phase === "work" && !startedAtRef.current) {
+        const wSec = cfg.work * 60;
+        setSec(wSec);
+        setBlockTotalSec(wSec);
+      }
     }
   }, [settingsSwr.data, running, mode, phase]);
 
@@ -151,6 +157,7 @@ export function TimerScreen() {
         setCustomMin(String(clamped));
         setLaps([]);
         startedAtRef.current = null;
+        setBlockTotalSec(durSec);
         setSec(durSec);
         if (rp.autoStart) {
           startedAtRef.current = Date.now();
@@ -202,10 +209,11 @@ export function TimerScreen() {
       if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (mode === "pomodoro") {
         if (phase === "work") {
-          logSession(phaseDuration("work"));
+          logSession(blockTotalSec, { keepTimer: true });
           const nextPhase: Phase = round >= pomoCfg.rounds ? "long" : "short";
           setPhase(nextPhase);
           const nextDur = phaseDuration(nextPhase);
+          setBlockTotalSec(nextDur);
           setSec(nextDur);
           if (nextPhase === "long") setRound(1);
           else setRound((r) => r + 1);
@@ -213,15 +221,17 @@ export function TimerScreen() {
         } else {
           setPhase("work");
           const wDur = phaseDuration("work");
+          setBlockTotalSec(wDur);
           setSec(wDur);
           if (pomoCfg.autoNext) startWithSec(wDur, "Pomodoro focus block finished!");
         }
       } else {
-        logSession(Math.max(60, (parseInt(customMin, 10) || 25) * 60));
+        logSession(blockTotalSec, { keepTimer: true });
+        resetTimer("timer");
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, mode, phase, round, pomoCfg, customMin]);
+  }, [running, mode, phase, round, pomoCfg, customMin, blockTotalSec]);
 
   useEffect(() => {
     if (!running) return;
@@ -267,9 +277,18 @@ export function TimerScreen() {
     setRunning(false);
     startedAtRef.current = null;
     setLaps([]);
-    if (targetMode === "stopwatch") setSec(0);
-    else if (targetMode === "timer") setSec(Math.max(1, parseInt(customM, 10) || 25) * 60);
-    else setSec(phaseDuration(targetPhase));
+    if (targetMode === "stopwatch") {
+      setBlockTotalSec(0);
+      setSec(0);
+    } else if (targetMode === "timer") {
+      const tSec = Math.max(1, parseInt(customM, 10) || 25) * 60;
+      setBlockTotalSec(tSec);
+      setSec(tSec);
+    } else {
+      const pSec = phaseDuration(targetPhase);
+      setBlockTotalSec(pSec);
+      setSec(pSec);
+    }
   };
 
   const handleResetPress = () => {
@@ -298,12 +317,15 @@ export function TimerScreen() {
     resetTimer(m, "work", customMin);
   };
 
-  const logSession = async (overrideSec?: number) => {
+  const logSession = async (overrideSec?: number, opts?: { keepTimer?: boolean }) => {
+    const curLeftSec = running && mode !== "stopwatch"
+      ? Math.max(0, anchorSecRef.current - Math.floor((Date.now() - anchorTimeRef.current) / 1000))
+      : sec;
     let durSec = overrideSec ?? 0;
     if (!durSec) {
       if (mode === "stopwatch") durSec = sec;
-      else if (mode === "timer") durSec = Math.max(0, (parseInt(customMin, 10) || 25) * 60 - sec);
-      else durSec = phase === "work" ? Math.max(0, phaseDuration("work") - sec) : 0;
+      else if (mode === "timer") durSec = Math.max(0, blockTotalSec - curLeftSec);
+      else durSec = phase === "work" ? Math.max(0, blockTotalSec - curLeftSec) : 0;
     }
     if (durSec < 10) {
       Alert.alert("Too short", "Focus at least 10 seconds before logging a session.");
@@ -348,12 +370,35 @@ export function TimerScreen() {
         Alert.alert(hasConfetti ? "Session Saved!" : "Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
       }
       setNotes("");
-      if (!overrideSec) resetTimer();
+      if (!overrideSec && !opts?.keepTimer) resetTimer();
     } catch (e: any) {
       Alert.alert("Could not save", e?.message || "Unknown error");
     } finally {
       setSaving(false);
     }
+  };
+
+  const liveSecNow = running && mode !== "stopwatch"
+    ? Math.max(0, anchorSecRef.current - Math.floor((Date.now() - anchorTimeRef.current) / 1000))
+    : sec;
+  const timedSplit = mode === "timer" || (mode === "pomodoro" && phase === "work")
+    ? computeTimerSplit(blockTotalSec * 1000, liveSecNow * 1000)
+    : null;
+
+  const logCompletedAndContinue = async () => {
+    const elapsedNow = running ? Math.floor((Date.now() - anchorTimeRef.current) / 1000) : 0;
+    const curLeftSec = running ? Math.max(0, anchorSecRef.current - elapsedNow) : sec;
+    const liveSplit = computeTimerSplit(blockTotalSec * 1000, curLeftSec * 1000);
+    if (!liveSplit.canSplit) {
+      Alert.alert("Too short", "Focus at least 10 seconds before logging completed time.");
+      return;
+    }
+    if (uiPrefs.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    startedAtRef.current = Date.now();
+    setBlockTotalSec(curLeftSec);
+    setSec(curLeftSec);
+    startWithSec(curLeftSec);
+    await logSession(liveSplit.completedSec, { keepTimer: true });
   };
 
   const activeSubject = subjects.find((s) => s.id === subjectId);
@@ -607,6 +652,16 @@ export function TimerScreen() {
                 <Btn label="Reset" icon={<Ionicons name="refresh" size={16} color={theme.text} />} onPress={handleResetPress} style={{ flex: 1 }} />
               </View>
             </>
+          )}
+          {timedSplit && liveSecNow < blockTotalSec && timedSplit.leftSec >= 1 && (
+            <Btn
+              label={`Log ${fmtTimer(timedSplit.completedSec)} & Continue`}
+              variant="primary"
+              busy={saving}
+              disabled={!timedSplit.canSplit || saving}
+              onPress={logCompletedAndContinue}
+              style={{ marginTop: 10, width: "100%" }}
+            />
           )}
           <Btn
             label="Finish & Save Session"

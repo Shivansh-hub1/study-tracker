@@ -1,9 +1,10 @@
 {
   "name": "focusflow-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "FocusFlow Desktop — Study Tracker, Focus Timer, DSA & WebDev Roadmaps, Expenses, Analytics & Rooms",
   "main": "main.js",
-  "author": "Shivansh",
+  "homepage": "https://studytracker.newtonsir869.workers.dev",
+  "author": "Shivansh <newtonsir869@gmail.com>",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -53,6 +54,7 @@
     },
     "linux": {
       "category": "Education",
+      "maintainer": "Shivansh <newtonsir869@gmail.com>",
       "target": [
         "AppImage",
         "deb"
