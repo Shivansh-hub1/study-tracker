@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, DB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
+import { normalizeSubjectIcon } from "@/lib/subject-icons";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -18,11 +19,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const db = await getDb();
   const id = Number(params.id);
   if (!(await own(db, user.id, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const { name, color, target_minutes } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  const { name, color, target_minutes } = body;
+  const hasIcon = Object.prototype.hasOwnProperty.call(body, "icon");
+  const nextIcon = hasIcon ? normalizeSubjectIcon(body.icon) : null;
   await db.run(
-    "UPDATE subjects SET name = COALESCE(?, name), color = COALESCE(?, color), target_minutes = COALESCE(?, target_minutes) WHERE id = ?",
+    "UPDATE subjects SET name = COALESCE(?, name), color = COALESCE(?, color), icon = COALESCE(?, icon), target_minutes = COALESCE(?, target_minutes) WHERE id = ?",
     name?.trim() || null,
     color || null,
+    nextIcon,
     target_minutes != null ? Math.max(0, Math.round(Number(target_minutes) || 0)) : null,
     id
   );

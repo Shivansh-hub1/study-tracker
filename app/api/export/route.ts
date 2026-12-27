@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   const [profile, settings, subjects, goals, expenses, recurringExpenses, habits, grievances, consentLogs, timetablesRaw] = await Promise.all([
     db.get("SELECT id, name, email, username, role, emails_opt_out, public_profile, consent_version, consent_given_at, nominee_name, nominee_email, last_active_at, created_at FROM users WHERE id = ?", user.id),
     db.get("SELECT * FROM settings WHERE user_id = ?", user.id),
-    db.all("SELECT id, name, color, target_minutes, created_at FROM subjects WHERE user_id = ?", user.id),
+    db.all("SELECT id, name, color, icon, target_minutes, created_at FROM subjects WHERE user_id = ?", user.id),
     db.all("SELECT id, title, kind, target, created_at FROM goals WHERE user_id = ?", user.id),
     db.all("SELECT id, type, title, amount, category, source, to_source, spent_at, notes, created_at FROM expenses WHERE user_id = ? ORDER BY spent_at DESC", user.id),
     db.all("SELECT id, title, amount, category, source, cadence, due_day, notes, last_logged_at, created_at FROM recurring_expenses WHERE user_id = ?", user.id),

@@ -41,6 +41,8 @@
    Do instead: use a portal-mounted `<DropdownSelect>` with an explicit custom-input toggle for editable presets, and keep `background-color` separate from `background-image` plus separate `::picker-icon` rules on `<select>`.
 9. **[2026-12-17] Timetable slots cross midnight (`06:30`–`02:30`) and redirect into `/timer` with URL presets**
    Do instead: Sort timetable days via `studyOrderMinutes` (`< 04:00` adds `1440m` after midnight), use `resolveSubjectForSlot` + `normalizeSlots` in `lib/timetable.ts`, and preserve URL preset `topic` on non-DSA/WebDev subjects in `app/(app)/timer/page.tsx` without wiping `p.topic` or resetting countdowns when `subjects` finishes fetching.
+10. **[2026-12-27] Subject icons live in `subjects.icon` (`schema_v = 14`) with shared inference in `lib/subject-icons.ts`**
+    Do instead: Store explicit icon keys (or `""` for auto-inference) validated via `normalizeSubjectIcon`; use `Object.prototype.hasOwnProperty.call(body, "icon")` in `PATCH /api/subjects/[id]` so omitting `icon` preserves it while explicit `""` resets to Auto.
 
 ## User Directives
 1. **[2026-12-08] Follow Ponytail simplicity and preserve contrast across all active web/mobile themes (including high-contrast monochrome Resend)**

@@ -45,6 +45,7 @@ const SCHEMA = [
     user_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT '#6366f1',
+    icon TEXT NOT NULL DEFAULT '',
     target_minutes INTEGER NOT NULL DEFAULT 300,
     created_at TEXT NOT NULL
   )`,
@@ -286,7 +287,7 @@ const MIGRATIONS = [
 ];
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 13) return;
+  if (v >= 14) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) {
       try { await db.run(sql); } catch {}
@@ -436,7 +437,10 @@ async function runMigrations(db: DB, v: number) {
       await db.run("CREATE INDEX IF NOT EXISTS idx_dpdp_consent_logs_user ON dpdp_consent_logs(user_id, created_at)");
     } catch {}
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '13')");
+  if (v < 14) {
+    try { await db.run("ALTER TABLE subjects ADD COLUMN icon TEXT NOT NULL DEFAULT ''"); } catch {}
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '14')");
 }
 
 async function migrateIfNeeded(db: DB) {

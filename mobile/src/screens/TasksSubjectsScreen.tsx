@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
 import { api } from "../api";
 import { useSWR } from "../swr";
+import { SUBJECT_ICONS, SubjectIconKey, getSubjectIconMeta, normalizeSubjectIcon } from "../../../lib/subject-icons";
 import { fmtMinutes, TABULAR, timeAgo } from "../theme";
 import {
   BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState,
@@ -27,8 +28,10 @@ export function TasksSubjectsScreen() {
   const loading = subSwr.isLoading && sessSwr.isLoading;
 
   const [subjModal, setSubjModal] = useState(false);
+  const [editSubjId, setEditSubjId] = useState<number | null>(null);
   const [sName, setSName] = useState("");
   const [sColor, setSColor] = useState(COLORS[0]);
+  const [sIcon, setSIcon] = useState<SubjectIconKey | "">("");
   const [sTarget, setSTarget] = useState("300");
 
   const [sessModal, setSessModal] = useState(false);
@@ -47,23 +50,58 @@ export function TasksSubjectsScreen() {
     }
   }, [route.params?.screenTab]));
 
+  const openCreateSubject = () => {
+    setEditSubjId(null);
+    setSName("");
+    setSColor(COLORS[subjects.length % COLORS.length]);
+    setSIcon("");
+    setSTarget("300");
+    setSubjModal(true);
+  };
+
+  const openEditSubject = (s: any) => {
+    setEditSubjId(s.id);
+    setSName(s.name || "");
+    setSColor(s.color || COLORS[0]);
+    setSIcon(normalizeSubjectIcon(s.icon));
+    setSTarget(String(s.target_minutes ?? 300));
+    setSubjModal(true);
+  };
+
   const saveSubject = async () => {
     if (!sName.trim()) return;
-    const tempId = -Date.now();
+    const payload = { name: sName.trim(), color: sColor, icon: sIcon, target_minutes: Number(sTarget) || 300 };
     try {
-      const payload = { name: sName.trim(), color: sColor, target_minutes: Number(sTarget) || 300 };
-      const res = await api<{ subject?: any; _queued?: boolean }>(
-        "/api/subjects",
-        { method: "POST", body: JSON.stringify(payload) },
-        { queueOffline: true, tempId }
-      );
-      const nextSub = res?.subject || { id: tempId, ...payload, total_sec: 0, session_count: 0 };
-      setSubjModal(false);
-      setSName("");
-      subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }), { revalidate: !res?._queued });
-      if (res?._queued) Alert.alert("Saved Offline", "Subject queued and will auto-sync on reconnect.");
+      if (editSubjId != null) {
+        const res = await api<{ subject?: any; _queued?: boolean }>(
+          `/api/subjects/${editSubjId}`,
+          { method: "PATCH", body: JSON.stringify(payload) },
+          { queueOffline: true }
+        );
+        setSubjModal(false);
+        setEditSubjId(null);
+        setSName("");
+        subSwr.mutate((prev) => ({
+          subjects: (prev?.subjects || []).map((x: any) =>
+            x.id === editSubjId ? { ...x, ...payload, ...(res?.subject || {}) } : x
+          ),
+        }), { revalidate: !res?._queued });
+        if (res?._queued) Alert.alert("Saved Offline", "Subject update queued and will auto-sync on reconnect.");
+      } else {
+        const tempId = -Date.now();
+        const res = await api<{ subject?: any; _queued?: boolean }>(
+          "/api/subjects",
+          { method: "POST", body: JSON.stringify(payload) },
+          { queueOffline: true, tempId }
+        );
+        const nextSub = res?.subject || { id: tempId, ...payload, total_sec: 0, session_count: 0 };
+        setSubjModal(false);
+        setSName("");
+        subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }), { revalidate: !res?._queued });
+        if (res?._queued) Alert.alert("Saved Offline", "Subject queued and will auto-sync on reconnect.");
+      }
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Failed to create subject");
+      Alert.alert("Error", e?.message || `Failed to ${editSubjId != null ? "update" : "create"} subject`);
     }
   };
 
@@ -162,7 +200,7 @@ export function TasksSubjectsScreen() {
               icon="add"
               tone="accent"
               label={tab === "subjects" ? "Add subject" : "Log session"}
-              onPress={() => (tab === "subjects" ? setSubjModal(true) : setSessModal(true))}
+              onPress={() => (tab === "subjects" ? openCreateSubject() : setSessModal(true))}
             />
           }
         />
@@ -183,7 +221,7 @@ export function TasksSubjectsScreen() {
                 icon="book-outline"
                 title="No subjects yet"
                 hint="Organize your study time by adding subjects with weekly targets."
-                action={<Btn label="Add Subject" variant="primary" icon={<Ionicons name="add" size={16} color={theme.onAccent} />} onPress={() => setSubjModal(true)} />}
+                action={<Btn label="Add Subject" variant="primary" icon={<Ionicons name="add" size={16} color={theme.onAccent} />} onPress={openCreateSubject} />}
               />
             </Card>
           ) : (
@@ -195,10 +233,15 @@ export function TasksSubjectsScreen() {
                   <Card key={s.id}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
-                        <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: s.color }} />
-                        <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15.5 }} numberOfLines={1}>{s.name}</Text>
+                        <View style={{
+                          width: 38, height: 38, borderRadius: 11, backgroundColor: `${s.color}22`,
+                          alignItems: "center", justifyContent: "center",
+                        }}>
+                          <Ionicons name={getSubjectIconMeta(s.icon, s.name).ionicon as any} size={18} color={s.color} />
+                        </View>
+                        <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15.5, flex: 1 }} numberOfLines={1}>{s.name}</Text>
                       </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <TouchableOpacity
                           onPress={() => nav.navigate("Timer", { presetSubjectId: s.id })}
                           style={{
@@ -208,6 +251,9 @@ export function TasksSubjectsScreen() {
                         >
                           <Ionicons name="play" size={12} color={theme.accentText} />
                           <Text style={{ color: theme.accentText, fontSize: 12, fontWeight: "700" }}>Focus</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => openEditSubject(s)} hitSlop={8} style={{ padding: 6 }}>
+                          <Ionicons name="pencil-outline" size={17} color={theme.muted} />
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => deleteSubject(s.id, s.name)} hitSlop={8} style={{ padding: 6 }}>
                           <Ionicons name="trash-outline" size={18} color={theme.danger} />
@@ -273,8 +319,43 @@ export function TasksSubjectsScreen() {
         )}
       </ScrollView>
 
-      <BottomSheetModal visible={subjModal} onClose={() => setSubjModal(false)} title="New Subject">
+      <BottomSheetModal visible={subjModal} onClose={() => setSubjModal(false)} title={editSubjId != null ? "Edit Subject" : "New Subject"} scrollable>
         <TextInput value={sName} onChangeText={setSName} placeholder="Subject name (e.g. Algorithms)" placeholderTextColor={theme.muted} style={inputStyle} />
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "700" }}>Icon</Text>
+            <Text style={{ color: theme.muted, fontSize: 12 }}>
+              {sIcon ? getSubjectIconMeta(sIcon, sName).label : `Auto (${getSubjectIconMeta("", sName).label})`}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Chip
+              label="Auto"
+              icon={getSubjectIconMeta("", sName).ionicon as any}
+              active={sIcon === ""}
+              onPress={() => setSIcon("")}
+            />
+            {SUBJECT_ICONS.map((item) => {
+              const on = sIcon === item.key;
+              return (
+                <TouchableOpacity
+                  key={item.key}
+                  onPress={() => setSIcon(item.key)}
+                  accessibilityLabel={item.label}
+                  style={{
+                    width: 38, height: 38, borderRadius: 11,
+                    backgroundColor: on ? `${sColor}24` : theme.surface,
+                    borderWidth: on ? 1.5 : 1,
+                    borderColor: on ? sColor : theme.border,
+                    alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name={item.ionicon as any} size={18} color={on ? sColor : theme.muted} />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
           {COLORS.map((c) => (
             <TouchableOpacity
@@ -282,7 +363,7 @@ export function TasksSubjectsScreen() {
               onPress={() => setSColor(c)}
               style={{
                 width: 34, height: 34, borderRadius: 17, backgroundColor: c,
-                borderWidth: sColor === c ? 3 : 0, borderColor: "#ffffff",
+                borderWidth: sColor === c ? 3 : 0, borderColor: theme.text,
                 alignItems: "center", justifyContent: "center",
               }}
             >
@@ -293,7 +374,7 @@ export function TasksSubjectsScreen() {
         <TextInput value={sTarget} onChangeText={setSTarget} keyboardType="numeric" placeholder="Weekly target minutes (e.g. 300)" placeholderTextColor={theme.muted} style={inputStyle} />
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Btn label="Cancel" onPress={() => setSubjModal(false)} style={{ flex: 1 }} />
-          <Btn label="Create Subject" variant="primary" onPress={saveSubject} style={{ flex: 1 }} />
+          <Btn label={editSubjId != null ? "Save Changes" : "Create Subject"} variant="primary" onPress={saveSubject} style={{ flex: 1 }} />
         </View>
       </BottomSheetModal>
 

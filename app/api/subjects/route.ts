@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { cacheGet, cacheSet, bustUser } from "@/lib/api-cache";
+import { normalizeSubjectIcon } from "@/lib/subject-icons";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -30,12 +31,13 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   bustUser(user.id);
-  const { name, color, target_minutes } = await req.json().catch(() => ({}));
+  const { name, color, icon, target_minutes } = await req.json().catch(() => ({}));
   if (!name?.trim()) return NextResponse.json({ error: "Subject name is required" }, { status: 400 });
   const db = await getDb();
+  const safeIcon = normalizeSubjectIcon(icon);
   const info = await db.run(
-    "INSERT INTO subjects (user_id, name, color, target_minutes, created_at) VALUES (?,?,?,?,?)",
-    user.id, String(name).trim(), color || "#6366f1", Math.max(0, Number(target_minutes) || 300), new Date().toISOString()
+    "INSERT INTO subjects (user_id, name, color, icon, target_minutes, created_at) VALUES (?,?,?,?,?,?)",
+    user.id, String(name).trim(), color || "#6366f1", safeIcon, Math.max(0, Number(target_minutes) || 300), new Date().toISOString()
   );
   const row = await db.get("SELECT * FROM subjects WHERE id = ?", info.lastInsertRowid);
   return NextResponse.json({ subject: row }, { status: 201 });
