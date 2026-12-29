@@ -11,8 +11,8 @@
    Do instead: always run `npx.cmd tsc --noEmit` alongside `npm run build` to verify types before finishing.
 2. **[2026-12-29] `bcryptjs` async APIs (`hash`/`compare`) call `setImmediate` and crash Next.js 14 Edge Runtime**
    Do instead: keep `bcrypt.hashSync` / `bcrypt.compareSync` in Edge routes (`runtime = "edge"`).
-3. **[2026-12-29] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline` responses in `.next/cache/fetch-cache/` and Edge bundles isolate module caches**
-   Do instead: keep `fetch: (i, init) => globalThis.fetch(i, { ...init, cache: "no-store" })` in `lib/db.ts`, clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and verify `auth_sessions` directly in DB rather than per-route `Map` caches.
+3. **[2026-12-29] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline` responses in `.next/cache/fetch-cache/` and Edge bundles isolate module caches; Cloudflare Workers pre-`2024-11-11` throws on `cache: "no-store"`**
+   Do instead: keep `cache: "no-store"` in `lib/db.ts` and `lib/api-cache.ts` AND keep `"cache_option_enabled"` in `wrangler.toml` `compatibility_flags`; clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and verify `auth_sessions` directly in DB rather than per-route `Map` caches.
 4. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped newer migrations**
    Do instead: bump the early-return constant in `runMigrations` alongside `schema_v` (now `15`), update both `SCHEMA` and `if (v < N)`, and verify Cloudflare Worker build outcome before calling live API changes shipped.
 
