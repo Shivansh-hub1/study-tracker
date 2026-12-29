@@ -85,19 +85,19 @@ Without the vars below, email sending is a silent no-op: signups, streaks and ev
 
 | Variable | Where to get it |
 |---|---|
-| `SMTP_HOST` | Gmail: `smtp.gmail.com` · Resend: `smtp.resend.com` |
-| `SMTP_USER` | Gmail: your address · Resend: `resend` |
-| `SMTP_PASS` | Gmail: **app password** (not your normal one) · Resend: API key |
-| `SMTP_PORT` | optional, default `465` (use `587` for starttls) |
-| `MAIL_FROM` | optional, default `FocusFlow <SMTP_USER>` |
+| `MAILERSEND_API_KEY` | MailerSend API token (`mlsn....`) — primary sender, works on Cloudflare Workers |
+| `MAIL_FROM` | optional, default `FocusFlow <no-reply@shivanshdev.qzz.io>` |
+| `SMTP_HOST` | Node fallback — MailerSend: `smtp.mailersend.net` |
+| `SMTP_USER` | Node fallback — MailerSend SMTP username (e.g. `MS_xxxxxx@shivanshdev.qzz.io`) |
+| `SMTP_PASS` | Node fallback — MailerSend SMTP password (`mssp....`) |
+| `SMTP_PORT` | optional, default `465` (use `587` for MailerSend STARTTLS) |
 | `CRON_SECRET` | any random string — protects the daily + weekly cron endpoints |
 | `VAPID_PUBLIC_KEY` | web push — generate once with `npx web-push generate-vapid-keys` |
 | `VAPID_PRIVATE_KEY` | web push — the private half of the same pair |
-| `VAPID_SUBJECT` | optional, e.g. `mailto:you@gmail.com` |
-| `NEXT_PUBLIC_SITE_URL` | optional, e.g. `https://yourstudytracker.vercel.app` — used for email buttons |
+| `VAPID_SUBJECT` | optional, e.g. `mailto:no-reply@shivanshdev.qzz.io` |
+| `NEXT_PUBLIC_SITE_URL` | `https://shivanshdev.qzz.io` — used for email links & canonical URLs |
 
-- **Gmail app password**: [myaccount.google.com → Security → 2-Step Verification → App passwords](https://myaccount.google.com/apppasswords) → generate one for "Mail".
-- **Resend** (3000 free emails/month): [resend.com](https://resend.com) → API Keys → use `smtp.resend.com`, user `resend`, key as password.
+- **MailerSend**: verify `shivanshdev.qzz.io` in MailerSend, set `MAILERSEND_API_KEY` (works natively on Edge/Cloudflare Workers), and optionally set `SMTP_HOST=smtp.mailersend.net`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` for Node fallback.
 - Daily cron is registered in `vercel.json` (13:30 UTC = 19:00 IST). Vercel sends the `CRON_SECRET` as a Bearer header automatically.
 - Admins can change any user's email from **Admin → Edit** (it's their login email).
 - **Admin → ✏️ Edit** also has a per-user **"Send automated emails"** toggle (stops welcome + daily emails for that user).
@@ -105,7 +105,7 @@ Without the vars below, email sending is a silent no-op: signups, streaks and ev
 - **Password reset**: "Forgot password?" on the login page emails a 60-minute single-use reset link (needs SMTP).
 - **Web push**: Settings → Streak reminders — 7pm notification when a streak is about to break (needs VAPID keys).
 - **Weekly digest**: Sunday 20:00 IST cron — last-7-days stats (total, vs previous week, best day, top subject).
-The owner + demo seed runs automatically on first request after deploy.
+Owner account is provisioned automatically on first request only when `OWNER_EMAIL` and `OWNER_PASSWORD` (8+ chars) are set.
 
 ## 🗂 Tech & structure
 

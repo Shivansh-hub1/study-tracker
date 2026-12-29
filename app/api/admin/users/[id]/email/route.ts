@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Emails are disabled for this user — enable them in Edit first" }, { status: 400 });
   }
   if (!mailConfigured()) {
-    return NextResponse.json({ error: "Email sending is not configured (set RESEND_API_KEY or SMTP_HOST / SMTP_USER / SMTP_PASS)" }, { status: 400 });
+    return NextResponse.json({ error: "Email sending is not configured (set MAILERSEND_API_KEY or SMTP_HOST / SMTP_USER / SMTP_PASS)" }, { status: 400 });
   }
 
   const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");

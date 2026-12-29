@@ -1,25 +1,36 @@
 import { CANONICAL_SITE_URL } from "./seo";
 
 /*
- * FocusFlow mailer — Resend HTTP API (Edge/Cloudflare) with SMTP fallback (Node).
- * If neither RESEND_API_KEY nor SMTP env vars are set, sending is a no-op.
+ * FocusFlow mailer — MailerSend HTTP API (Edge/Cloudflare) with SMTP fallback (Node).
+ * If neither MAILERSEND_API_KEY nor SMTP env vars are set, sending is a no-op.
  *
  * Env vars:
- *   RESEND_API_KEY  re_... API key (used first; works on Cloudflare Workers)
- *   MAIL_FROM       default "FocusFlow <SMTP_USER>" or "FocusFlow <no-reply@shivanshdev.qzz.io>"
- *   SMTP_HOST       e.g. smtp.gmail.com (Node fallback)
- *   SMTP_USER       e.g. your@gmail.com (Node fallback)
- *   SMTP_PASS       app password / SMTP key (Node fallback)
- *   SMTP_PORT       default 465 (587 = starttls)
+ *   MAILERSEND_API_KEY  mlsn.... API token (used first; works on Cloudflare Workers)
+ *   MAIL_FROM           default "FocusFlow <no-reply@shivanshdev.qzz.io>"
+ *   SMTP_HOST           e.g. smtp.mailersend.net (Node fallback)
+ *   SMTP_PORT           default 465 (587 = STARTTLS for MailerSend)
+ *   SMTP_USER           e.g. MS_xxxxxx@shivanshdev.qzz.io
+ *   SMTP_PASS           mssp.... SMTP password
  */
 
+const DEFAULT_FROM_EMAIL = "no-reply@shivanshdev.qzz.io";
+
 function fromAddr(): string {
-  return process.env.MAIL_FROM || `FocusFlow <${process.env.SMTP_USER || "no-reply@shivanshdev.qzz.io"}>`;
+  return (process.env.MAIL_FROM || `FocusFlow <${DEFAULT_FROM_EMAIL}>`).trim();
+}
+
+export function parseMailbox(raw: string): { email: string; name?: string } {
+  const s = String(raw || "").trim();
+  const m = s.match(/^(.*?)<([^>]+)>$/);
+  if (m) {
+    const name = m[1].trim().replace(/^["']|["']$/g, "");
+    return name ? { email: m[2].trim(), name } : { email: m[2].trim() };
+  }
+  return { email: s || DEFAULT_FROM_EMAIL };
 }
 
 function unsubEmail(from: string): string {
-  const m = from.match(/<([^>]+)>/);
-  return m?.[1] || process.env.SMTP_USER || (from.includes("@") ? from.trim() : "no-reply@shivanshdev.qzz.io");
+  return parseMailbox(from).email || DEFAULT_FROM_EMAIL;
 }
 
 let cachedTransport: any = null;
@@ -49,13 +60,61 @@ async function transport() {
 }
 
 export function mailConfigured(): boolean {
-  if (process.env.RESEND_API_KEY) return true;
+  if (process.env.MAILERSEND_API_KEY) return true;
   const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
   return !!(SMTP_HOST && SMTP_USER && SMTP_PASS);
 }
 
+async function sendViaMailerSend(
+  apiKey: string,
+  from: string,
+  to: string,
+  subject: string,
+  html: string,
+  text: string,
+  unsubscribeUrl?: string
+): Promise<boolean> {
+  const payload: Record<string, unknown> = {
+    from: parseMailbox(from),
+    to: [parseMailbox(to)],
+    subject,
+    html,
+    text,
+  };
+  if (unsubscribeUrl) payload.list_unsubscribe = unsubscribeUrl;
+
+  const post = (body: Record<string, unknown>) =>
+    fetch("https://api.mailersend.com/v1/email", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  let res = await post(payload);
+  // Free/Hobby MailerSend plans reject custom list_unsubscribe with 422; retry once so delivery still succeeds.
+  if (!res.ok && res.status === 422 && payload.list_unsubscribe) {
+    const errText = await res.text();
+    if (/list_unsubscribe|plan|upgrade|subscription/i.test(errText)) {
+      delete payload.list_unsubscribe;
+      res = await post(payload);
+    } else {
+      throw new Error(`MailerSend error ${res.status}: ${errText}`);
+    }
+  }
+  if (!res.ok) throw new Error(`MailerSend error ${res.status}: ${await res.text()}`);
+  return true;
+}
+
 async function send(to: string, subject: string, html: string, text: string, unsubscribeUrl?: string): Promise<boolean> {
   const from = fromAddr();
+  const apiKey = process.env.MAILERSEND_API_KEY;
+  if (apiKey) {
+    return sendViaMailerSend(apiKey, from, to, subject, html, text, unsubscribeUrl);
+  }
   const mailto = `mailto:${unsubEmail(from)}?subject=unsubscribe`;
   const headers: Record<string, string> = unsubscribeUrl
     ? {
@@ -63,16 +122,6 @@ async function send(to: string, subject: string, html: string, text: string, uns
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       }
     : { "List-Unsubscribe": `<${mailto}>` };
-  const resendKey = process.env.RESEND_API_KEY;
-  if (resendKey) {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to, subject, html, text, headers }),
-    });
-    if (!res.ok) throw new Error(`Resend error ${res.status}: ${await res.text()}`);
-    return true;
-  }
   const t = await transport();
   if (!t) {
     console.log(`[mailer] not configured — would send "${subject}" to ${to}`);
@@ -89,6 +138,10 @@ export async function sendRaw(to: string, subject: string, html: string, text: s
 
 function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || CANONICAL_SITE_URL).replace(/\/$/, "");
+}
+
+function siteHost(): string {
+  return siteUrl().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
 }
 
 function fmtMinutes(min: number): string {
@@ -111,41 +164,131 @@ export function esc(s: string): string {
 export type EmailTemplateId = "welcome" | "streak" | "progress" | "feedback" | "comeback" | "custom" | "digest";
 export const EMAIL_TEMPLATE_IDS: EmailTemplateId[] = ["welcome", "streak", "progress", "feedback", "comeback", "custom"];
 
-/* ---------- shared HTML layout ---------- */
+const FONT_STACK = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const PREHEADER_PAD = "&zwnj;&nbsp;".repeat(28);
+
+/* ---------- shared dark-mode-safe editorial HTML layout ---------- */
 function layout(opts: {
   preheader: string;
+  eyebrow: string;
   heading: string;
   body: string;
   ctaText?: string;
   ctaUrl?: string;
+  ctaBg?: string;
+  footnote?: string;
   unsubscribeUrl?: string;
 }): string {
+  const base = siteUrl();
+  const host = siteHost();
+  const privacyEmail = `privacy@${host}`;
+  const btnBg = opts.ctaBg || "#18181b";
   const unsubFooter = opts.unsubscribeUrl
-    ? `<a href="${esc(opts.unsubscribeUrl)}" style="color:#64748b;text-decoration:underline;">Unsubscribe</a> or manage consent in <a href="${esc(siteUrl())}/settings" style="color:#94a3b8;">Privacy &amp; Settings</a>.`
-    : `Manage email consent anytime in <a href="${esc(siteUrl())}/settings" style="color:#94a3b8;">Privacy &amp; Settings</a> or reply &ldquo;stop&rdquo;.`;
+    ? `<a href="${esc(opts.unsubscribeUrl)}" style="color:#52525b;text-decoration:underline;">Unsubscribe</a> &nbsp;&middot;&nbsp; <a href="${esc(base)}/settings" style="color:#52525b;text-decoration:underline;">Email preferences</a>`
+    : `<a href="${esc(base)}/settings" style="color:#52525b;text-decoration:underline;">Manage email preferences</a>`;
+
   return `<!DOCTYPE html>
-<html><body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;">${esc(opts.preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px;">
-<tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
-  <tr><td style="padding:0 8px 16px;text-align:center;">
-    <span style="display:inline-block;background:#6366f1;color:#fff;font-weight:bold;font-size:15px;border-radius:9px;padding:7px 13px;">⏱ FocusFlow</span>
-  </td></tr>
-  <tr><td style="background:#ffffff;border-radius:16px;padding:32px 30px;border:1px solid #e2e8f0;">
-    <h1 style="margin:0 0 14px;font-size:22px;color:#0f172a;letter-spacing:-0.4px;">${esc(opts.heading)}</h1>
-    ${opts.body}
-    ${opts.ctaText && opts.ctaUrl ? `<div style="margin-top:26px;text-align:center;">
-      <a href="${esc(opts.ctaUrl)}" style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;border-radius:11px;padding:13px 28px;">${esc(opts.ctaText)}</a>
-    </div>` : ""}
-  </td></tr>
-  <tr><td style="padding:18px 8px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">
-    Sent by FocusFlow · <a href="${esc(siteUrl())}" style="color:#94a3b8;">your study tracker</a><br/>
-    ${unsubFooter}
-  </td></tr>
-</table>
-</td></tr></table>
-</body></html>`;
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="supported-color-schemes" content="light dark" />
+  <title>${esc(opts.heading)}</title>
+  <style>
+    :root { color-scheme: light dark; supported-color-schemes: light dark; }
+    body, table, td { font-family: ${FONT_STACK}; }
+    @media (max-width: 600px) {
+      .ff-wrap { padding: 20px 12px !important; }
+      .ff-card { padding: 28px 22px !important; border-radius: 12px !important; }
+      .ff-h1 { font-size: 22px !important; }
+      .ff-stat-val { font-size: 20px !important; }
+      .ff-cta { display: block !important; width: 100% !important; box-sizing: border-box !important; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .ff-bg { background-color: #111113 !important; }
+      .ff-card { background-color: #1a1a1d !important; border-color: #2c2c31 !important; }
+      .ff-h1, .ff-strong, .ff-stat-val, .ff-wordmark { color: #f4f4f5 !important; }
+      .ff-copy { color: #c4c4cc !important; }
+      .ff-muted, .ff-footer, .ff-footer a { color: #8c8c96 !important; }
+      .ff-rule { border-color: #2c2c31 !important; }
+      .ff-eyebrow { color: #60a5fa !important; }
+      .ff-cta-default { background-color: #2e8cff !important; color: #ffffff !important; }
+      .ff-callout { background-color: #222226 !important; border-color: #34343b !important; }
+    }
+  </style>
+</head>
+<body class="ff-bg" style="margin:0;padding:0;background-color:#f4f4f5;color:#18181b;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${esc(opts.preheader)}${PREHEADER_PAD}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="ff-bg" style="background-color:#f4f4f5;">
+    <tr>
+      <td align="center" class="ff-wrap" style="padding:36px 16px 40px;">
+        <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
+          <tr>
+            <td style="padding:0 4px 18px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="left" style="vertical-align:middle;">
+                    <a href="${esc(base)}" class="ff-wordmark" style="text-decoration:none;color:#18181b;font-size:15px;font-weight:700;letter-spacing:-0.02em;">
+                      <span style="display:inline-block;width:9px;height:9px;border-radius:999px;background-color:#2e8cff;vertical-align:middle;margin-right:7px;"></span>FocusFlow
+                    </a>
+                  </td>
+                  <td align="right" style="vertical-align:middle;">
+                    <a href="${esc(base)}" class="ff-muted" style="text-decoration:none;color:#71717a;font-size:12px;">${esc(host)}</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td class="ff-card" style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:38px 36px;">
+              <div class="ff-eyebrow" style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:0.09em;text-transform:uppercase;color:#0075de;">${esc(opts.eyebrow)}</div>
+              <h1 class="ff-h1" style="margin:0 0 18px;font-size:25px;line-height:1.25;font-weight:700;letter-spacing:-0.025em;color:#09090b;">${esc(opts.heading)}</h1>
+              ${opts.body}
+              ${opts.ctaText && opts.ctaUrl ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:26px;width:100%;">
+                <tr>
+                  <td align="left">
+                    <a href="${esc(opts.ctaUrl)}" class="ff-cta${opts.ctaBg ? "" : " ff-cta-default"}" style="display:inline-block;background-color:${btnBg};color:#ffffff;text-decoration:none;font-size:14.5px;font-weight:600;line-height:1;border-radius:9px;padding:14px 24px;text-align:center;">${esc(opts.ctaText)}</a>
+                  </td>
+                </tr>
+              </table>` : ""}
+              ${opts.footnote ? `<div class="ff-muted ff-rule" style="margin-top:22px;padding-top:16px;border-top:1px solid #f0f0f2;font-size:12.5px;line-height:1.6;color:#71717a;">${opts.footnote}</div>` : ""}
+            </td>
+          </tr>
+          <tr>
+            <td class="ff-footer" style="padding:20px 6px 0;text-align:center;color:#71717a;font-size:12px;line-height:1.65;">
+              FocusFlow &nbsp;&middot;&nbsp; <a href="${esc(base)}" style="color:#52525b;text-decoration:none;">${esc(host)}</a><br />
+              ${unsubFooter}<br />
+              <span style="color:#a1a1aa;">Privacy &amp; support: <a href="mailto:${esc(privacyEmail)}" style="color:#71717a;text-decoration:none;">${esc(privacyEmail)}</a></span>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+function stepRow(num: string, title: string, desc: string, isLast = false): string {
+  const border = isLast ? "" : "border-bottom:1px solid #e4e4e7;";
+  return `<tr>
+    <td class="ff-rule" style="padding:13px 0;${border}vertical-align:top;width:30px;font-size:12px;font-weight:700;color:#2e8cff;font-variant-numeric:tabular-nums;">${num}</td>
+    <td class="ff-rule" style="padding:13px 0;${border}vertical-align:top;">
+      <div class="ff-strong" style="font-size:14.5px;font-weight:600;color:#09090b;margin:0 0 2px;">${title}</div>
+      <div class="ff-muted" style="font-size:13.5px;line-height:1.5;color:#52525b;">${desc}</div>
+    </td>
+  </tr>`;
+}
+
+function statCell(value: string, label: string, sub?: string, align = "left"): string {
+  return `<td style="padding:14px 10px 14px 0;vertical-align:top;text-align:${align};">
+    <div class="ff-stat-val" style="font-size:22px;font-weight:700;letter-spacing:-0.02em;color:#09090b;font-variant-numeric:tabular-nums;line-height:1.2;">${value}</div>
+    ${sub ? `<div class="ff-muted" style="font-size:12.5px;font-weight:600;color:#52525b;margin-top:2px;">${sub}</div>` : ""}
+    <div class="ff-muted" style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717a;margin-top:4px;">${label}</div>
+  </td>`;
 }
 
 /* ---------- template renderer (single source of truth) ---------- */
@@ -169,164 +312,159 @@ export function renderTemplate(
   }
 ): { subject: string; html: string; text: string } {
   const first = String(ctx.name || "").trim().split(/\s+/)[0] || "there";
-  const url = `${siteUrl()}/timer`;
-  const unsubLine = ctx.unsubscribeUrl ? `\nUnsubscribe: ${ctx.unsubscribeUrl}` : `\nManage email preferences: ${siteUrl()}/settings`;
+  const base = siteUrl();
+  const host = siteHost();
+  const timerUrl = `${base}/timer`;
+  const unsubLine = ctx.unsubscribeUrl
+    ? `\nUnsubscribe: ${ctx.unsubscribeUrl}`
+    : `\nManage email preferences: ${base}/settings`;
 
   if (kind === "welcome") {
     const html = layout({
-      preheader: "Your FocusFlow account is ready — here's how to start.",
-      heading: `Welcome to FocusFlow, ${first}! 🎉`,
-      body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-      Your study tracker is ready. Here's how to get the best out of it in 2 minutes:
-    </p>
-    <ul style="margin:0 0 8px;padding-left:22px;color:#334155;font-size:15px;line-height:1.9;">
-      <li><b>Add your subjects</b> — so every session counts towards them</li>
-      <li><b>Start your first timer</b> — pomodoro, quick or stopwatch, your pick</li>
-      <li><b>Build a streak</b> — study a little daily; freeze days cover emergencies</li>
-    </ul>
-    <p style="margin:14px 0 0;color:#334155;font-size:15px;line-height:1.65;">
-      You'll also get a short daily email with your progress — and a warning if your streak is about to break.
-    </p>`,
-      ctaText: "Start your first session →",
-      ctaUrl: url,
+      preheader: "Your FocusFlow workspace is ready — set up your subjects and start your first session.",
+      eyebrow: "Welcome",
+      heading: `Glad you're here, ${first}.`,
+      body: `<p class="ff-copy" style="margin:0 0 18px;color:#3f3f46;font-size:15px;line-height:1.65;">
+        Your FocusFlow workspace is ready. Three quick steps get everything working smoothly:
+      </p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="ff-rule" style="border-top:1px solid #e4e4e7;border-bottom:1px solid #e4e4e7;margin:0 0 18px;">
+        ${stepRow("01", "Add your subjects", "Every timer session rolls up cleanly into per-subject progress and charts.")}
+        ${stepRow("02", "Run your first focus block", "Choose Pomodoro, countdown, or stopwatch — works even when you switch tabs.")}
+        ${stepRow("03", "Keep the chain alive", "One short daily session holds your streak; streak freezes cover rest days.", true)}
+      </table>
+      <p class="ff-muted" style="margin:0;color:#52525b;font-size:14px;line-height:1.6;">
+        If you opted into study emails, we'll send a brief evening check-in and a Sunday digest. Turn them off anytime in one click.
+      </p>`,
+      ctaText: "Start your first session",
+      ctaUrl: timerUrl,
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `Welcome to FocusFlow, ${first}!
+    const text = `Welcome to FocusFlow, ${first}.
 
-Your study tracker is ready. Quick start:
-1. Add your subjects — so every session counts towards them
-2. Start your first timer — pomodoro, quick or stopwatch, your pick
-3. Build a streak — study a little daily; freeze days cover emergencies
+Your workspace is ready. Three quick steps:
+01. Add your subjects — every session rolls up into subject stats.
+02. Run your first focus block — Pomodoro, countdown, or stopwatch.
+03. Keep the chain alive — one daily session holds your streak.
 
-You'll get a short daily email with your progress — and a warning if your streak is about to break.
+Start your first session: ${timerUrl}
 
-Start your first session: ${url}
-
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: "Welcome to FocusFlow 🎉", html, text };
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: "Welcome to FocusFlow", html, text };
   }
 
   if (kind === "progress") {
     const studiedMin = ctx.studiedMin || 0;
     const streak = ctx.streak || 0;
     const html = layout({
-      preheader: `You studied ${fmtMinutes(studiedMin)} today — ${streak}-day streak safe.`,
-      heading: `Nice work today, ${first} 🔥`,
-      body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">
+      preheader: `${fmtMinutes(studiedMin)} focused today. Your ${streak}-day streak is locked in.`,
+      eyebrow: "Daily recap",
+      heading: `Strong session today, ${first}.`,
+      body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="ff-rule" style="border-top:1px solid #e4e4e7;border-bottom:1px solid #e4e4e7;margin:4px 0 20px;">
         <tr>
-          <td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;text-align:center;width:50%;">
-            <div style="font-size:24px;font-weight:bold;color:#0f172a;">${fmtMinutes(studiedMin)}</div>
-            <div style="font-size:12.5px;color:#64748b;">studied today</div>
-          </td>
-          <td style="width:12px;"></td>
-          <td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;text-align:center;width:50%;">
-            <div style="font-size:24px;font-weight:bold;color:#0f172a;">${streak} day${streak === 1 ? "" : "s"}</div>
-            <div style="font-size:12.5px;color:#64748b;">current streak 🔥</div>
-          </td>
+          ${statCell(fmtMinutes(studiedMin), "Focused today")}
+          ${statCell(`${streak} day${streak === 1 ? "" : "s"}`, "Current streak")}
         </tr>
       </table>
-      <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-        Your streak is safe for today. One more short session — or a good rest — both are wins.
+      <p class="ff-copy" style="margin:0;color:#3f3f46;font-size:15px;line-height:1.65;">
+        Your streak is safe through midnight. Wrap up for the evening or log one more short block — both move the needle.
       </p>`,
-      ctaText: "Keep it going →",
-      ctaUrl: url,
+      ctaText: "Open dashboard",
+      ctaUrl: `${base}/dashboard`,
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `Nice work today, ${first}!
+    const text = `Strong session today, ${first}.
 
-You studied ${fmtMinutes(studiedMin)} today — your ${streak}-day streak is safe.
+Focused today: ${fmtMinutes(studiedMin)}
+Current streak: ${streak} day${streak === 1 ? "" : "s"}
 
-Keep it going: ${url}
+Your streak is safe through midnight.
+Open dashboard: ${base}/dashboard
 
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: `✅ ${fmtMinutes(studiedMin)} studied — ${streak}-day streak safe`, html, text };
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: `${fmtMinutes(studiedMin)} focused — ${streak}-day streak safe`, html, text };
   }
 
   if (kind === "streak") {
     const streak = ctx.streak || 0;
     const freezeStock = ctx.freezeStock || 0;
-    const freezeLine =
-      freezeStock > 0
-        ? `<p style="margin:14px 0 0;color:#334155;font-size:14px;line-height:1.6;">❄️ Rest day? You have <b>${freezeStock} streak freeze${freezeStock === 1 ? "" : "s"}</b> in stock — use one from your dashboard before midnight.</p>`
-        : "";
+    const freezeCallout = freezeStock > 0
+      ? `<div class="ff-callout ff-rule" style="margin:18px 0 0;padding:14px 16px;background-color:#f8fafc;border:1px solid #e4e4e7;border-radius:10px;font-size:13.5px;line-height:1.55;color:#3f3f46;">
+          <strong class="ff-strong" style="color:#09090b;">Need a rest day?</strong> You have ${freezeStock} streak freeze${freezeStock === 1 ? "" : "s"} ready in your dashboard. Activate one before midnight to protect your streak.
+        </div>`
+      : "";
     const html = layout({
-      preheader: `Your ${streak}-day streak breaks at midnight — one session saves it.`,
-      heading: `⚠️ ${first}, your ${streak}-day streak breaks tonight`,
-      body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-      You haven't logged any study time today. Your <b>${streak}-day streak</b> resets at midnight —
-      but it's not too late.
-    </p>
-    <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-      One <b>15-minute session</b> is all it takes to keep the chain alive. 🧱
-    </p>
-    ${freezeLine}`,
-      ctaText: "Start a 15-min session →",
-      ctaUrl: url,
+      preheader: `Your ${streak}-day streak resets at midnight — a 15-minute block keeps it alive.`,
+      eyebrow: "Streak reminder",
+      heading: `${first}, your ${streak}-day streak resets tonight.`,
+      body: `<p class="ff-copy" style="margin:0 0 14px;color:#3f3f46;font-size:15px;line-height:1.65;">
+        No study session has been logged yet today. One <strong class="ff-strong" style="color:#09090b;">15-minute focus block</strong> before midnight is enough to keep your streak intact.
+      </p>${freezeCallout}`,
+      ctaText: "Start a 15-min session",
+      ctaUrl: timerUrl,
+      ctaBg: "#dc2626",
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `${first}, your ${streak}-day streak breaks tonight.
+    const text = `${first}, your ${streak}-day streak resets tonight.
 
-You haven't logged any study time today. One 15-minute session is all it takes to keep the chain alive:
-${url}
-${freezeStock > 0 ? `Rest day? You have ${freezeStock} streak freeze${freezeStock === 1 ? "" : "s"} in stock — use one from your dashboard before midnight.` : ""}
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: `⚠️ Your ${streak}-day streak breaks tonight`, html, text };
+No study session has been logged yet today. One 15-minute focus block keeps the chain alive:
+${timerUrl}
+${freezeStock > 0 ? `\nNeed a rest day? You have ${freezeStock} streak freeze${freezeStock === 1 ? "" : "s"} available on your dashboard.\n` : ""}
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: `Reminder: your ${streak}-day streak resets tonight`, html, text };
   }
 
   if (kind === "feedback") {
     const html = layout({
-      preheader: "One quick reply — is FocusFlow helping you study?",
-      heading: `Quick question, ${first} 👋`,
-      body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-      You've been using FocusFlow for a little while now — I'd love to hear how it's going.
-    </p>
-    <ul style="margin:0 0 8px;padding-left:22px;color:#334155;font-size:15px;line-height:1.9;">
-      <li>Is the <b>daily streak</b> actually helping you study?</li>
-      <li>Anything confusing or annoying?</li>
-      <li>Any feature you wish existed?</li>
-    </ul>
-    <p style="margin:14px 0 0;color:#334155;font-size:15px;line-height:1.65;">
-      Just <b>reply to this email</b> — it comes straight to me, and I read every one.
-    </p>`,
-      ctaText: "Open your dashboard →",
-      ctaUrl: `${siteUrl()}/dashboard`,
+      preheader: "Quick question — what is working well in FocusFlow, and what should we fix?",
+      eyebrow: "Quick check-in",
+      heading: `How is FocusFlow working for you, ${first}?`,
+      body: `<p class="ff-copy" style="margin:0 0 16px;color:#3f3f46;font-size:15px;line-height:1.65;">
+        Reply directly to this email with a line or two — I read every message personally:
+      </p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="ff-rule" style="border-top:1px solid #e4e4e7;border-bottom:1px solid #e4e4e7;margin:0 0 16px;">
+        ${stepRow("01", "Consistency", "Is the daily streak actually helping you sit down and study?")}
+        ${stepRow("02", "Friction", "Anything confusing, slow, or annoying on desktop or mobile?")}
+        ${stepRow("03", "Missing pieces", "One feature that would make FocusFlow noticeably more useful?", true)}
+      </table>`,
+      ctaText: "Open your dashboard",
+      ctaUrl: `${base}/dashboard`,
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `Quick question, ${first} —
+    const text = `How is FocusFlow working for you, ${first}?
 
-How's FocusFlow working for you? Is the daily streak helping? Anything confusing, annoying, or missing?
+Reply directly to this email — I read every message:
+01. Is the daily streak helping you study?
+02. Anything confusing, slow, or annoying?
+03. One feature you wish existed?
 
-Just reply to this email — it comes straight to me.
+Dashboard: ${base}/dashboard
 
-${siteUrl()}/dashboard
-
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: "How's FocusFlow working for you?", html, text };
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: "Quick question about FocusFlow", html, text };
   }
 
   if (kind === "comeback") {
     const html = layout({
-      preheader: "Even 10 minutes today restarts the momentum.",
-      heading: `Long time no study, ${first} 👀`,
-      body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-      You haven't been around lately. No guilt — life happens.
-    </p>
-    <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-      But your subjects are still waiting, and even <b>10 minutes today</b> restarts the momentum.
-      That's one short revision session — then the streak engine takes over again.
-    </p>`,
-      ctaText: "Pick up where you left off →",
-      ctaUrl: url,
+      preheader: "Even ten quiet minutes restarts the habit.",
+      eyebrow: "Check-in",
+      heading: `Ready for a fresh block, ${first}?`,
+      body: `<p class="ff-copy" style="margin:0 0 14px;color:#3f3f46;font-size:15px;line-height:1.65;">
+        It's been a few days since your last session. No pressure — schedules get busy.
+      </p>
+      <p class="ff-copy" style="margin:0;color:#3f3f46;font-size:15px;line-height:1.65;">
+        Your subjects and goals are right where you left them. A single <strong class="ff-strong" style="color:#09090b;">10-minute review</strong> restarts the momentum.
+      </p>`,
+      ctaText: "Resume studying",
+      ctaUrl: timerUrl,
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `Long time no study, ${first} —
+    const text = `Ready for a fresh block, ${first}?
 
-You haven't been around lately. No guilt — life happens. But your subjects are still waiting, and even 10 minutes today restarts the momentum:
+It's been a few days since your last session. Your subjects and goals are waiting — even 10 minutes restarts the momentum:
+${timerUrl}
 
-${url}
-
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: "Your study streak misses you 🌱", html, text };
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: "Pick up where you left off on FocusFlow", html, text };
   }
 
   if (kind === "digest") {
@@ -334,89 +472,91 @@ ${url}
     const prevMin = ctx.prevWeekMin || 0;
     const diff = weekMin - prevMin;
     const diffTxt = prevMin === 0
-      ? "first tracked week"
-      : `${diff >= 0 ? "▲" : "▼"} ${fmtMinutes(Math.abs(diff))} vs last week`;
-    const diffColor = diff >= 0 ? "#059669" : "#dc2626";
+      ? "First tracked week"
+      : `${diff >= 0 ? "+" : "-"}${fmtMinutes(Math.abs(diff))} vs previous week`;
+    const diffColor = prevMin === 0 ? "#71717a" : diff >= 0 ? "#059669" : "#dc2626";
+
     if (weekMin === 0) {
       const html = layout({
-        preheader: "No study time logged this week — next week starts now.",
-        heading: `A quiet week, ${first} 🌱`,
-        body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-          No study time in the last 7 days. No guilt — but your streak engine is idle and your subjects are waiting.
-        </p>
-        <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-          Start with <b>one 15-minute session today</b> and the momentum comes back.
+        preheader: "A quiet week — one 15-minute block resets your momentum.",
+        eyebrow: "Weekly digest",
+        heading: `A quiet week, ${first}.`,
+        body: `<p class="ff-copy" style="margin:0 0 14px;color:#3f3f46;font-size:15px;line-height:1.65;">
+          No sessions were logged in the last 7 days. Next week starts fresh — one 15-minute session gets the streak rolling again.
         </p>`,
-        ctaText: "Start a session →",
-        ctaUrl: url,
+        ctaText: "Start a session",
+        ctaUrl: timerUrl,
         unsubscribeUrl: ctx.unsubscribeUrl,
       });
-      const text = `A quiet week, ${first} —
+      const text = `Weekly digest — a quiet week, ${first}.
 
-No study time in the last 7 days. Start with one 15-minute session today and the momentum comes back:
+No sessions logged in the last 7 days. Start fresh with one 15-minute block:
+${timerUrl}
 
-${url}
-
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-      return { subject: "📊 Your week: a fresh start", html, text };
+— FocusFlow (${host})${unsubLine}`;
+      return { subject: "Your week on FocusFlow: a fresh start", html, text };
     }
-    const card = (val: string, lbl: string) => `<td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 10px;text-align:center;width:25%;">
-      <div style="font-size:19px;font-weight:bold;color:#0f172a;">${val}</div>
-      <div style="font-size:11.5px;color:#64748b;">${lbl}</div>
-    </td>`;
+
     const html = layout({
-      preheader: `${fmtMinutes(weekMin)} of focus in the last 7 days.`,
-      heading: `Your week: ${fmtMinutes(weekMin)} of focus 📊`,
-      body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 6px;">
+      preheader: `${fmtMinutes(weekMin)} focused across ${ctx.sessions ?? 0} sessions this week.`,
+      eyebrow: "Weekly digest",
+      heading: `${fmtMinutes(weekMin)} of deep work this week.`,
+      body: `<div style="margin:0 0 16px;font-size:13px;font-weight:600;color:${diffColor};">${esc(diffTxt)}</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="ff-rule" style="border-top:1px solid #e4e4e7;border-bottom:1px solid #e4e4e7;margin:0 0 20px;">
         <tr>
-          ${card(fmtMinutes(weekMin), "total focus")}
-          ${card(String(ctx.sessions ?? 0), "sessions")}
-          ${card(ctx.bestDay ? `${esc(ctx.bestDay)}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.bestDayMin || 0)}</span>` : "—", "best day")}
-          ${card(ctx.topSubject ? `${esc(ctx.topSubject)}<br/><span style="font-size:13px;font-weight:600;">${fmtMinutes(ctx.topSubjectMin || 0)}</span>` : "—", "top subject")}
+          ${statCell(fmtMinutes(weekMin), "Total focus")}
+          ${statCell(String(ctx.sessions ?? 0), "Sessions")}
+        </tr>
+        <tr>
+          ${statCell(ctx.bestDay ? esc(ctx.bestDay) : "—", "Best day", ctx.bestDay ? fmtMinutes(ctx.bestDayMin || 0) : undefined)}
+          ${statCell(ctx.topSubject ? esc(ctx.topSubject) : "—", "Top subject", ctx.topSubject ? fmtMinutes(ctx.topSubjectMin || 0) : undefined)}
         </tr>
       </table>
-      <div style="text-align:center;font-size:13.5px;color:${prevMin === 0 ? "#64748b" : diffColor};font-weight:600;margin-bottom:14px;">${diffTxt}</div>
-      <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-        ${ctx.streak ? `Your streak is at <b>${ctx.streak} day${ctx.streak === 1 ? "" : "s"}</b> 🔥 — keep it alive.` : "Start a streak this week — one session a day is all it takes."}
+      <p class="ff-copy" style="margin:0;color:#3f3f46;font-size:15px;line-height:1.65;">
+        ${ctx.streak
+          ? `Your streak stands at <strong class="ff-strong" style="color:#09090b;">${ctx.streak} day${ctx.streak === 1 ? "" : "s"}</strong>. Keep showing up for one block a day.`
+          : "Start a new streak this week — one focused session a day is enough."}
       </p>`,
-      ctaText: "See your full progress →",
-      ctaUrl: `${siteUrl()}/progress`,
+      ctaText: "View full analytics",
+      ctaUrl: `${base}/progress`,
       unsubscribeUrl: ctx.unsubscribeUrl,
     });
-    const text = `Your week, ${first}:
+    const text = `Your week on FocusFlow, ${first}:
 
-Total focus: ${fmtMinutes(weekMin)} in ${ctx.sessions ?? 0} sessions
+Total focus: ${fmtMinutes(weekMin)} across ${ctx.sessions ?? 0} sessions
+${diffTxt}
 Best day: ${ctx.bestDay ? `${ctx.bestDay} (${fmtMinutes(ctx.bestDayMin || 0)})` : "—"}
-Top subject: ${ctx.topSubject ? `${ctx.topSubject} (${fmtMinutes(ctx.topSubjectMin || 0)})` : "—"}
-${diffTxt}${ctx.streak ? `
-Streak: ${ctx.streak} days 🔥` : ""}
+Top subject: ${ctx.topSubject ? `${ctx.topSubject} (${fmtMinutes(ctx.topSubjectMin || 0)})` : "—"}${ctx.streak ? `\nStreak: ${ctx.streak} day${ctx.streak === 1 ? "" : "s"}` : ""}
 
-${siteUrl()}/progress
+Full analytics: ${base}/progress
 
-— FocusFlow · ${siteUrl()}${unsubLine}`;
-    return { subject: `📊 Your week: ${fmtMinutes(weekMin)} of focus`, html, text };
+— FocusFlow (${host})${unsubLine}`;
+    return { subject: `Weekly digest: ${fmtMinutes(weekMin)} focused`, html, text };
   }
 
   // custom (admin-composed)
-  const subject = (ctx.customSubject || "A message from FocusFlow").trim();
+  const subject = (ctx.customSubject || "A note from FocusFlow").trim();
   const bodyText = (ctx.customBody || "").trim();
   const paragraphs = bodyText
     .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">${esc(p).replace(/\n/g, "<br/>")}</p>`)
+    .map((p) => `<p class="ff-copy" style="margin:0 0 14px;color:#3f3f46;font-size:15px;line-height:1.65;">${esc(p).replace(/\n/g, "<br />")}</p>`)
     .join("");
   const html = layout({
-    preheader: bodyText.slice(0, 120),
-    heading: `✉️ A message from FocusFlow`,
-    body: paragraphs || `<p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">(no content)</p>`,
-    ctaText: "Open FocusFlow →",
-    ctaUrl: `${siteUrl()}/dashboard`,
+    preheader: bodyText.slice(0, 120) || subject,
+    eyebrow: "FocusFlow update",
+    heading: subject,
+    body: paragraphs || `<p class="ff-copy" style="margin:0;color:#3f3f46;font-size:15px;line-height:1.65;">(no content)</p>`,
+    ctaText: "Open FocusFlow",
+    ctaUrl: `${base}/dashboard`,
     unsubscribeUrl: ctx.unsubscribeUrl,
   });
   const text = `${subject}
 
 ${bodyText}
 
-— FocusFlow · ${siteUrl()}${unsubLine}`;
+Open FocusFlow: ${base}/dashboard
+
+— FocusFlow (${host})${unsubLine}`;
   return { subject, html, text };
 }
 
@@ -450,27 +590,29 @@ export async function sendDaily(opts: {
 
 /* ---------- password reset ---------- */
 export async function sendPasswordReset(to: string, name: string, resetUrl: string): Promise<boolean> {
-  const first = name.split(" ")[0] || "there";
+  const first = String(name || "").trim().split(/\s+/)[0] || "there";
+  const host = siteHost();
   const html = layout({
-    preheader: "This link works for 60 minutes.",
-    heading: `Reset your password, ${first}?`,
-    body: `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">
-      We got a request to reset your FocusFlow password. Click the button below —
-      the link is valid for <b>60 minutes</b> and works only once.
+    preheader: "Reset your FocusFlow password. This single-use link expires in 60 minutes.",
+    eyebrow: "Security",
+    heading: `Reset your password, ${first}`,
+    body: `<p class="ff-copy" style="margin:0 0 14px;color:#3f3f46;font-size:15px;line-height:1.65;">
+      We received a request to reset the password for your FocusFlow account. Use the button below to choose a new one.
     </p>
-    <p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">
-      If you didn't request this, you can safely ignore this email — your password stays unchanged.
+    <p class="ff-copy" style="margin:0;color:#3f3f46;font-size:14.5px;line-height:1.65;">
+      This link expires in <strong class="ff-strong" style="color:#09090b;">60 minutes</strong> and works once. If you didn't request it, you can ignore this email — your password will stay unchanged.
     </p>`,
-    ctaText: "Set a new password →",
+    ctaText: "Reset password",
     ctaUrl: resetUrl,
+    footnote: `If the button doesn't open, paste this link into your browser:<br /><a href="${esc(resetUrl)}" style="color:#2e8cff;word-break:break-all;">${esc(resetUrl)}</a>`,
   });
   const text = `Reset your FocusFlow password, ${first}
 
-Open this link (valid 60 minutes, works once):
+Open this single-use link (expires in 60 minutes):
 ${resetUrl}
 
 If you didn't request this, ignore this email — your password stays unchanged.
 
-— FocusFlow · ${siteUrl()}`;
+— FocusFlow (${host})`;
   return send(to, "Reset your FocusFlow password", html, text);
 }
