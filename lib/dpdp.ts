@@ -2,7 +2,7 @@ export const DPDP_NOTICE_VERSION = "2025.1";
 
 export const GRIEVANCE_OFFICER = {
   name: "Shivansh (Data Protection & Grievance Officer)",
-  email: "privacy@shivanshdev.qzz.io",
+  email: "privacy@devshivansh.in",
   responseSla: "Acknowledge within 24 hours; resolve within 30 days (DPDP Act 2023 Sec. 13 / Rules 2025)",
   portalUrl: "/settings#dpdp",
 } as const;

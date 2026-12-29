@@ -85,19 +85,19 @@ Without the vars below, email sending is a silent no-op: signups, streaks and ev
 
 | Variable | Where to get it |
 |---|---|
-| `MAILERSEND_API_KEY` | MailerSend API token (`mlsn....`) — primary sender, works on Cloudflare Workers |
-| `MAIL_FROM` | optional, default `FocusFlow <no-reply@shivanshdev.qzz.io>` |
-| `SMTP_HOST` | Node fallback — MailerSend: `smtp.mailersend.net` |
-| `SMTP_USER` | Node fallback — MailerSend SMTP username (e.g. `MS_xxxxxx@shivanshdev.qzz.io`) |
-| `SMTP_PASS` | Node fallback — MailerSend SMTP password (`mssp....`) |
-| `SMTP_PORT` | optional, default `465` (use `587` for MailerSend STARTTLS) |
+| `RESEND_API_KEY` | Resend API key (`re_...`) — primary sender, works on Cloudflare Workers |
+| `MAIL_FROM` | optional, default `FocusFlow <no-reply@devshivansh.in>` (Resend blocks free `.qzz.io` domains) |
+| `SMTP_HOST` | Node fallback — e.g. `smtp.resend.com` |
+| `SMTP_USER` | Node fallback — e.g. `resend` |
+| `SMTP_PASS` | Node fallback — SMTP password / API key |
+| `SMTP_PORT` | optional, default `465` (use `587` for STARTTLS) |
 | `CRON_SECRET` | any random string — protects the daily + weekly cron endpoints |
 | `VAPID_PUBLIC_KEY` | web push — generate once with `npx web-push generate-vapid-keys` |
 | `VAPID_PRIVATE_KEY` | web push — the private half of the same pair |
 | `VAPID_SUBJECT` | optional, e.g. `mailto:no-reply@shivanshdev.qzz.io` |
 | `NEXT_PUBLIC_SITE_URL` | `https://shivanshdev.qzz.io` — used for email links & canonical URLs |
 
-- **MailerSend**: verify `shivanshdev.qzz.io` in MailerSend, set `MAILERSEND_API_KEY` (works natively on Edge/Cloudflare Workers), and optionally set `SMTP_HOST=smtp.mailersend.net`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` for Node fallback.
+- **Resend**: verify your custom owned domain (e.g. `devshivansh.in`; Resend blocks free `.qzz.io` subdomains) in Resend (3,000 free emails/mo, 100/day) and set `RESEND_API_KEY` (works natively on Edge/Cloudflare Workers).
 - Daily cron is registered in `vercel.json` (13:30 UTC = 19:00 IST). Vercel sends the `CRON_SECRET` as a Bearer header automatically.
 - Admins can change any user's email from **Admin → Edit** (it's their login email).
 - **Admin → ✏️ Edit** also has a per-user **"Send automated emails"** toggle (stops welcome + daily emails for that user).

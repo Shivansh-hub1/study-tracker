@@ -1,19 +1,19 @@
 import { CANONICAL_SITE_URL } from "./seo";
 
 /*
- * FocusFlow mailer — MailerSend HTTP API (Edge/Cloudflare) with SMTP fallback (Node).
- * If neither MAILERSEND_API_KEY nor SMTP env vars are set, sending is a no-op.
+ * FocusFlow mailer — Resend HTTP API (Edge/Cloudflare) with SMTP fallback (Node).
+ * If neither RESEND_API_KEY nor SMTP env vars are set, sending is a no-op.
  *
  * Env vars:
- *   MAILERSEND_API_KEY  mlsn.... API token (used first; works on Cloudflare Workers)
- *   MAIL_FROM           default "FocusFlow <no-reply@shivanshdev.qzz.io>"
- *   SMTP_HOST           e.g. smtp.mailersend.net (Node fallback)
- *   SMTP_PORT           default 465 (587 = STARTTLS for MailerSend)
- *   SMTP_USER           e.g. MS_xxxxxx@shivanshdev.qzz.io
- *   SMTP_PASS           mssp.... SMTP password
+ *   RESEND_API_KEY  re_... API key (used first; works on Cloudflare Workers)
+ *   MAIL_FROM       default "FocusFlow <no-reply@devshivansh.in>" (verified Resend domain)
+ *   SMTP_HOST       optional Node fallback SMTP host
+ *   SMTP_PORT       default 465 (587 = STARTTLS)
+ *   SMTP_USER       optional Node fallback SMTP username
+ *   SMTP_PASS       optional Node fallback SMTP password
  */
 
-const DEFAULT_FROM_EMAIL = "no-reply@shivanshdev.qzz.io";
+const DEFAULT_FROM_EMAIL = "no-reply@devshivansh.in";
 
 function fromAddr(): string {
   return (process.env.MAIL_FROM || `FocusFlow <${DEFAULT_FROM_EMAIL}>`).trim();
@@ -60,61 +60,13 @@ async function transport() {
 }
 
 export function mailConfigured(): boolean {
-  if (process.env.MAILERSEND_API_KEY) return true;
+  if (process.env.RESEND_API_KEY) return true;
   const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
   return !!(SMTP_HOST && SMTP_USER && SMTP_PASS);
 }
 
-async function sendViaMailerSend(
-  apiKey: string,
-  from: string,
-  to: string,
-  subject: string,
-  html: string,
-  text: string,
-  unsubscribeUrl?: string
-): Promise<boolean> {
-  const payload: Record<string, unknown> = {
-    from: parseMailbox(from),
-    to: [parseMailbox(to)],
-    subject,
-    html,
-    text,
-  };
-  if (unsubscribeUrl) payload.list_unsubscribe = unsubscribeUrl;
-
-  const post = (body: Record<string, unknown>) =>
-    fetch("https://api.mailersend.com/v1/email", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-  let res = await post(payload);
-  // Free/Hobby MailerSend plans reject custom list_unsubscribe with 422; retry once so delivery still succeeds.
-  if (!res.ok && res.status === 422 && payload.list_unsubscribe) {
-    const errText = await res.text();
-    if (/list_unsubscribe|plan|upgrade|subscription/i.test(errText)) {
-      delete payload.list_unsubscribe;
-      res = await post(payload);
-    } else {
-      throw new Error(`MailerSend error ${res.status}: ${errText}`);
-    }
-  }
-  if (!res.ok) throw new Error(`MailerSend error ${res.status}: ${await res.text()}`);
-  return true;
-}
-
 async function send(to: string, subject: string, html: string, text: string, unsubscribeUrl?: string): Promise<boolean> {
   const from = fromAddr();
-  const apiKey = process.env.MAILERSEND_API_KEY;
-  if (apiKey) {
-    return sendViaMailerSend(apiKey, from, to, subject, html, text, unsubscribeUrl);
-  }
   const mailto = `mailto:${unsubEmail(from)}?subject=unsubscribe`;
   const headers: Record<string, string> = unsubscribeUrl
     ? {
@@ -122,6 +74,16 @@ async function send(to: string, subject: string, html: string, text: string, uns
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       }
     : { "List-Unsubscribe": `<${mailto}>` };
+  const resendKey = process.env.RESEND_API_KEY;
+  if (resendKey) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, subject, html, text, headers }),
+    });
+    if (!res.ok) throw new Error(`Resend error ${res.status}: ${await res.text()}`);
+    return true;
+  }
   const t = await transport();
   if (!t) {
     console.log(`[mailer] not configured — would send "${subject}" to ${to}`);
@@ -181,7 +143,7 @@ function layout(opts: {
 }): string {
   const base = siteUrl();
   const host = siteHost();
-  const privacyEmail = `privacy@${host}`;
+  const privacyEmail = "privacy@devshivansh.in";
   const btnBg = opts.ctaBg || "#18181b";
   const unsubFooter = opts.unsubscribeUrl
     ? `<a href="${esc(opts.unsubscribeUrl)}" style="color:#52525b;text-decoration:underline;">Unsubscribe</a> &nbsp;&middot;&nbsp; <a href="${esc(base)}/settings" style="color:#52525b;text-decoration:underline;">Email preferences</a>`
