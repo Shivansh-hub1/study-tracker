@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest) {
 
   const b = await req.json().catch(() => ({}));
   const id = Number(b?.id);
-  if (!Number.isFinite(id) || id <= 0) {
+  if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid grievance id" }, { status: 400 });
   }
   const status = (STATUSES as readonly string[]).includes(b?.status) ? String(b.status) : null;

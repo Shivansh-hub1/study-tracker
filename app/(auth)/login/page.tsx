@@ -4,7 +4,7 @@ import { playSound } from "@/lib/sounds";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { GraduationCap, LogIn, Sparkles } from "lucide-react";
+import { GraduationCap, LogIn } from "lucide-react";
 import { FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
@@ -93,14 +93,6 @@ export default function LoginPage() {
               Sign in
             </button>
           </form>
-          <button
-            className="btn btn-block"
-            style={{ marginTop: 10 }}
-            disabled={busy}
-            onClick={() => submit(undefined, { email: "demo@study.app", password: "demo1234" })}
-          >
-            <Sparkles size={16} /> Try the demo account
-          </button>
           <p style={{ textAlign: "center", fontSize: 13.5, marginTop: 10 }}>
             <Link href="/forgot" style={{ color: "var(--muted)", fontWeight: 600 }}>Forgot password?</Link>
           </p>
@@ -110,9 +102,6 @@ export default function LoginPage() {
             <Link href="/signup" style={{ color: "var(--accent)", fontWeight: 600 }}>Create an account</Link>
           </p>
         </div>
-        <p style={{ textAlign: "center", marginTop: 14, fontSize: 12, color: "var(--muted)" }}>
-          Demo login: <b>demo@study.app</b> / <b>demo1234</b>
-        </p>
       </div>
     </div>
   );

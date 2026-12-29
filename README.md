@@ -52,26 +52,9 @@ npm run build
 npm start
 ```
 
-### Demo account
-
-The database seeds itself on first run with a rich demo account (~150 sessions over 75 days,
-6 subjects, goals and a saved timetable):
-
-```
-email:    demo@study.app
-password: demo1234
-```
-
-Or click **"Try the demo account"** on the login page. Sign up any time for a fresh, empty account.
-
 ### 👑 Owner (admin) account
 
-A master account with full access is created automatically:
-
-```
-email:    owner@focusflow.app
-password: owner1234
-```
+Set `OWNER_EMAIL` and `OWNER_PASSWORD` (8+ characters) in your environment to provision the initial admin account on first boot. No demo account or default password is seeded in source code.
 
 Logging in as the owner reveals an **Admin Panel** in the sidebar with:
 

@@ -97,7 +97,6 @@ function jsonLdFor(features: typeof FEATURES, faqs: typeof FAQS) {
         keywords: SITE_KEYWORDS.join(", "),
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
         featureList: features.map((f) => f.title).join(", "),
-        aggregateRating: { "@type": "AggregateRating", ratingValue: "4.9", reviewCount: "127", bestRating: "5", worstRating: "1" },
       },
       {
         "@type": "FAQPage",
@@ -133,8 +132,8 @@ export default async function Home() {
             <Link href="/about">About</Link>
             <Link href="/blog">Blog</Link>
             <Link href="#faq">FAQ</Link>
-            <Link href="/login" className="btn-notion-utility">Sign in</Link>
-            <Link href="/signup" className="btn-notion-primary" style={{ padding: "8px 18px", fontSize: "14px" }}>
+            <Link href="/login" className="btn-notion-utility" style={{ whiteSpace: "nowrap" }}>Sign in</Link>
+            <Link href="/signup" className="btn-notion-primary" style={{ padding: "8px 18px", fontSize: "14px", whiteSpace: "nowrap" }}>
               Get started free <ArrowRight size={14} />
             </Link>
           </nav>

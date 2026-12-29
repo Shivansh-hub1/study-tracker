@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+
+const GuestContext = createContext(false);
+export const useIsGuest = () => useContext(GuestContext);
 import dynamic from "next/dynamic";
 
 // Overlays load lazily — not needed for first paint
@@ -13,7 +16,7 @@ const DevQuoteBar = dynamic(() => import("./DevQuoteBar"), { ssr: false });
 import { usePathname } from "next/navigation";
 import { usePrefs, useToast } from "./Providers";
 import { useOfflineStatus, flushOutbox, loadOutbox } from "@/lib/offline";
-import { useFetch, api, warmCachePaths } from "@/lib/client";
+import { useFetch, api, warmCachePaths, clearClientSession } from "@/lib/client";
 import {
   LayoutDashboard, Timer, CalendarDays, BookOpen, TrendingUp, ShieldCheck, Wallet, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, Bell, RotateCcw,
@@ -117,7 +120,14 @@ function positionPopoverFallback(trigger: HTMLElement | null, pop: HTMLElement |
   pop.style.left = `${Math.round(left)}px`;
 }
 
-export default function AppShell({ user, children }: { user: Me; children: React.ReactNode }) {
+export default function AppShell({ user, children, staleSession = false }: { user: Me; children: React.ReactNode; staleSession?: boolean }) {
+  useEffect(() => {
+    if (!staleSession) return;
+    fetch("/api/auth/logout", { method: "POST" }).catch(() => {}).finally(() => {
+      clearClientSession();
+      window.location.replace("/login?reauth=1");
+    });
+  }, [staleSession]);
   const router = useRouter();
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
@@ -131,7 +141,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
   } = usePrefs();
   const isFloating = navStyle === "floating" || navStyle === "dock";
 
-  const { data: shopData } = useFetch("/api/shop");
+  const { data: shopData } = useFetch(user.role === "guest" ? null : "/api/shop");
   const [open, setOpen] = useState(false);
   const [menuPopOpen, setMenuPopOpen] = useState(false);
   const [morePopOpen, setMorePopOpen] = useState(false);
@@ -161,7 +171,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
   useEffect(() => {
     if (typeof window === "undefined") return;
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      if (window.location.hostname.endsWith(".vercel.app") && window.location.hostname !== "tracker.devshivansh.in") {
+      if (window.location.hostname.endsWith(".vercel.app") && window.location.hostname !== "shivanshdev.qzz.io") {
         navigator.serviceWorker.getRegistrations().then((regs) => { for (const r of regs) r.unregister(); });
       } else {
         navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -411,6 +421,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
       <Link
         key={n.href}
         href={n.href}
+        prefetch={user.role !== "guest"}
         className={`${cls} ${active ? "active" : ""}`}
         aria-current={active ? "page" : undefined}
         onClick={() => { playSound("click"); onSelect?.(); }}
@@ -422,6 +433,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
   };
 
   return (
+    <GuestContext.Provider value={user.role === "guest"}>
     <div className={`app-shell ${isFloating ? "app-shell-floating" : ""} ${navStyle === "dock" ? "app-shell-dock" : ""}`}>
       {navStyle === "sidebar" ? (
         <>
@@ -576,6 +588,7 @@ export default function AppShell({ user, children }: { user: Me; children: React
             <span className="fnav-sep" aria-hidden="true" />
             <Link
               href="/settings"
+              prefetch={user.role !== "guest"}
               className={`fnav-settings-btn ${pathname.startsWith("/settings") ? "active" : ""}`}
               aria-label="Settings"
               title="Settings"
@@ -600,14 +613,11 @@ export default function AppShell({ user, children }: { user: Me; children: React
             <div className="sub">
               <span suppressHydrationWarning>{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
               {showDaysLeft && (
-                <>
-                  <span>·</span>
-                  <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)" }}>{daysLeft} days left in {now.getFullYear()}</span>
-                </>
+                <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)", whiteSpace: "nowrap", flexShrink: 0 }}>{daysLeft} days left in {now.getFullYear()}</span>
               )}
             </div>
           </div>
-          <DailyGoalRing />
+          <DailyGoalRing isGuest={user.role === "guest"} />
           {user.role !== "guest" && (
             <button
               className="iconbtn"
@@ -629,8 +639,8 @@ export default function AppShell({ user, children }: { user: Me; children: React
         </div>
         {showQuotes && <DevQuoteBar />}
         <div key={pathname} className="page-enter">{children}</div>
-        <AchievementPopup />
-        <Pet />
+        {user.role !== "guest" && <AchievementPopup />}
+        {user.role !== "guest" && <Pet />}
       </div>
 
       {notifOpen && (
@@ -711,5 +721,6 @@ export default function AppShell({ user, children }: { user: Me; children: React
         </div>
       )}
     </div>
+    </GuestContext.Provider>
   );
 }

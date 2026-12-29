@@ -12,6 +12,7 @@ async function sha256Hex(str: string) {
 import { getDb } from "@/lib/db";
 import { sendPasswordReset, mailConfigured } from "@/lib/mailer";
 import { CANONICAL_SITE_URL } from "@/lib/seo";
+import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -22,6 +23,7 @@ export const runtime = "edge";
  * max 3 requests per email per hour.
  */
 export async function POST(req: NextRequest) {
+  if (!(await limit(`forgot:${clientIp(req)}`, 10, 3600))) return tooMany(3600);
   const { email } = await req.json().catch(() => ({}));
   const em = String(email || "").toLowerCase().trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
         const base = process.env.NEXT_PUBLIC_SITE_URL || CANONICAL_SITE_URL;
         try { await sendPasswordReset(em, user.name, `${base}/reset?token=${token}`); } catch (e) { console.error("reset email failed", e); }
       } else {
-        console.log(`[auth] SMTP not configured — reset link for ${em}: /reset?token=${token}`);
+        console.error("[auth] Email provider not configured — reset email was not sent");
       }
     }
   }

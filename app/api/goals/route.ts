@@ -27,13 +27,15 @@ export async function POST(req: NextRequest) {
 
   bustUser(user.id);
   const { title, kind, target } = await req.json().catch(() => ({}));
-  if (!title?.trim()) return NextResponse.json({ error: "Goal title is required" }, { status: 400 });
+  const cleanTitle = String(title || "").trim().slice(0, 80);
+  const tgt = Number(target);
+  if (!cleanTitle) return NextResponse.json({ error: "Goal title is required" }, { status: 400 });
   if (!KINDS.includes(kind)) return NextResponse.json({ error: "Invalid goal kind" }, { status: 400 });
-  if (!Number(target) || Number(target) <= 0) return NextResponse.json({ error: "Target must be positive" }, { status: 400 });
+  if (!Number.isFinite(tgt) || tgt <= 0 || tgt > 50000) return NextResponse.json({ error: "Target must be between 1 and 50000" }, { status: 400 });
   const db = await getDb();
   const info = await db.run(
     "INSERT INTO goals (user_id, title, kind, target, created_at) VALUES (?,?,?,?,?)",
-    user.id, String(title).trim(), kind, Math.round(Number(target)), new Date().toISOString()
+    user.id, cleanTitle, kind, Math.round(tgt), new Date().toISOString()
   );
-  return NextResponse.json({ goal: await db.get("SELECT * FROM goals WHERE id = ?", info.lastInsertRowid) }, { status: 201 });
+  return NextResponse.json({ goal: await db.get("SELECT * FROM goals WHERE id = ? AND user_id = ?", info.lastInsertRowid, user.id) }, { status: 201 });
 }

@@ -50,10 +50,20 @@ export async function POST(req: NextRequest) {
   const dur = Math.round(rawDur);
   if (dur < 1) return NextResponse.json({ error: "duration_sec must be positive" }, { status: 400 });
   if (dur > 86400) return NextResponse.json({ error: "duration_sec too long — max 24h per session" }, { status: 400 });
-  const sessionType = ["manual", "pomodoro", "timer", "stopwatch"].includes(String(type || "")) ? String(type) : "manual";
+  const cleanNotes = String(notes || "").slice(0, 2000);
+  const cleanTopic = String(topic || "").slice(0, 80);
+  const sessionType = type == null || type === "" ? "manual" : String(type);
+  if (!["manual", "pomodoro", "timer", "stopwatch"].includes(sessionType)) {
+    return NextResponse.json({ error: "Invalid session type" }, { status: 400 });
+  }
   const started = started_at ? new Date(started_at) : new Date(Date.now() - dur * 1000);
   const ended = ended_at ? new Date(ended_at) : new Date(started.getTime() + dur * 1000);
-  if (isNaN(started.getTime()) || isNaN(ended.getTime()) || ended.getTime() < started.getTime()) {
+  const MIN_TS = Date.UTC(2000, 0, 1);
+  if (
+    isNaN(started.getTime()) || isNaN(ended.getTime()) ||
+    started.getTime() < MIN_TS || ended.getTime() > Date.now() + 86400_000 ||
+    ended.getTime() < started.getTime()
+  ) {
     return NextResponse.json({ error: "Invalid dates" }, { status: 400 });
   }
   const db = await getDb();
@@ -65,13 +75,13 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
   const info = await db.run(
     "INSERT INTO sessions (user_id, subject_id, type, started_at, ended_at, duration_sec, notes, topic, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-    user.id, subject_id ? Number(subject_id) : null, sessionType, started.toISOString(), ended.toISOString(), dur, String(notes || ""), String(topic || "").slice(0, 80), now
+    user.id, subject_id ? Number(subject_id) : null, sessionType, started.toISOString(), ended.toISOString(), dur, cleanNotes, cleanTopic, now
   );
   // No re-SELECT: build the row from what we already know (1 round trip saved).
   const row = {
     id: info.lastInsertRowid, user_id: user.id, subject_id: subject_id ? Number(subject_id) : null,
     type: sessionType, started_at: started.toISOString(), ended_at: ended.toISOString(),
-    duration_sec: dur, notes: String(notes || ""), topic: String(topic || "").slice(0, 80), created_at: now,
+    duration_sec: dur, notes: cleanNotes, topic: cleanTopic, created_at: now,
     subject_name: subj?.name ?? null, subject_color: subj?.color ?? null,
   };
   return NextResponse.json({ session: row }, { status: 201 });

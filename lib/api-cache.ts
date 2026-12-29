@@ -11,8 +11,16 @@ import { Redis } from "@upstash/redis";
 type Entry = { at: number; data: any };
 
 const store = new Map<string, Entry>();
+const userVersions = new Map<string, number>();
 const DEFAULT_TTL_SEC = 120; // 2 minutes
 const MAX_ENTRIES = 500;
+
+function userIdFromKey(key: string): string | null {
+  const m = /^u(\d+):/.exec(key);
+  return m ? m[1] : null;
+}
+function verKey(uid: string) { return `ff:v:u${uid}`; }
+function redisDataKey(key: string) { return `ff:c:${key}`; }
 
 let redisClient: Redis | null = null;
 let redisInitialized = false;
@@ -24,7 +32,7 @@ export function getRedis(): Redis | null {
     const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
     const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
     if (url && token) {
-      redisClient = new Redis({ url, token });
+      redisClient = new Redis({ url, token, cache: "no-store" });
     }
   } catch (err) {
     redisClient = null;
@@ -57,22 +65,34 @@ export async function cacheGetAsync<T = any>(key: string, ttlSec: number = DEFAU
   if (!redis) return null;
 
   try {
-    // 350ms hard timeout guard against cold starts / network latency
-    const redisPromise = redis.get<T>(key);
+    // O(1) versioned lookup avoids blocking KEYS scans during invalidation.
+    const uid = userIdFromKey(key);
+    const redisPromise = uid
+      ? redis.mget<[number | string | null, { v: number; data: T } | null]>(verKey(uid), redisDataKey(key))
+      : redis.get<T>(key);
     const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 350));
-    const val = await Promise.race([redisPromise, timeoutPromise]);
+    const res = await Promise.race([redisPromise, timeoutPromise]);
+    if (res === null || res === undefined) return null;
 
-    if (val !== null && val !== undefined) {
-      store.set(key, { at: Date.now(), data: val });
-      return val;
+    if (uid && Array.isArray(res)) {
+      const [rawVer, wrapped] = res;
+      const curVer = Number(rawVer ?? 0);
+      if (wrapped && typeof wrapped === "object" && "v" in wrapped && wrapped.v === curVer) {
+        userVersions.set(uid, curVer);
+        store.set(key, { at: Date.now(), data: wrapped.data });
+        return wrapped.data;
+      }
+      return null;
     }
+
+    store.set(key, { at: Date.now(), data: res as T });
+    return res as T;
   } catch {}
   return null;
 }
 
-/** Set cache in L1 memory and asynchronously in Redis. */
+/** Set cache in L1 memory and asynchronously in Redis using O(1) version tags. */
 export function cacheSet(key: string, data: any, ttlSec: number = DEFAULT_TTL_SEC) {
-  // L1 In-Memory eviction guard
   if (store.size >= MAX_ENTRIES) {
     const all: { k: string; at: number }[] = [];
     store.forEach((v, k) => all.push({ k, at: v.at }));
@@ -81,36 +101,39 @@ export function cacheSet(key: string, data: any, ttlSec: number = DEFAULT_TTL_SE
   }
   store.set(key, { at: Date.now(), data });
 
-  // L2 Distributed Redis (Fire-and-forget, never awaits or blocks response)
   const redis = getRedis();
   if (redis) {
-    Promise.resolve().then(() => {
-      redis.set(key, data, { ex: ttlSec }).catch(() => {});
+    const uid = userIdFromKey(key);
+    Promise.resolve().then(async () => {
+      try {
+        if (uid) {
+          const rawVer = await redis.get<number | string | null>(verKey(uid));
+          const curVer = Number(rawVer ?? userVersions.get(uid) ?? 0);
+          await redis.set(redisDataKey(key), { v: curVer, data }, { ex: ttlSec });
+        } else {
+          await redis.set(key, data, { ex: ttlSec });
+        }
+      } catch {}
     });
   }
 }
 
-/** Invalidate cache for a user across L1 memory and L2 Redis without blocking. */
+/** Invalidate cache for a user across L1 memory and L2 Redis in O(1). */
 export function bustUser(userId: number | string) {
-  const prefix = `u${userId}:`;
+  const uid = String(userId);
+  const prefix = `u${uid}:`;
 
-  // Drop local memory keys immediately
   const drop: string[] = [];
   store.forEach((_v, k) => {
     if (k.startsWith(prefix)) drop.push(k);
   });
   for (const k of drop) store.delete(k);
+  userVersions.set(uid, (userVersions.get(uid) ?? 0) + 1);
 
-  // Invalidate Redis cluster keys asynchronously in background
   const redis = getRedis();
   if (redis) {
-    Promise.resolve().then(async () => {
-      try {
-        const keys = await redis.keys(`${prefix}*`);
-        if (keys && keys.length > 0) {
-          await redis.del(...keys);
-        }
-      } catch {}
+    Promise.resolve().then(() => {
+      redis.incr(verKey(uid)).catch(() => {});
     });
   }
 }

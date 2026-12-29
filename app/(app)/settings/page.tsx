@@ -224,7 +224,7 @@ export default function SettingsPage() {
       if (!sub) {
         sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) });
       }
-      await api("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription: sub.toJSON() }) });
+      await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub.toJSON()) });
       setPushStatus("on");
       playSound("success");
       toast("Streak reminders enabled", "success");
@@ -1101,7 +1101,7 @@ export default function SettingsPage() {
                   </div>
                   {usernameVal.length >= 3 && (
                     <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
-                      Your public profile: <Link href={`/u/${usernameVal}`} target="_blank" style={{ color: "var(--accent)" }}>focusflow.app/u/{usernameVal}</Link>
+                      Your public profile: <Link href={`/u/${usernameVal}`} target="_blank" style={{ color: "var(--accent)" }}>shivanshdev.qzz.io/u/{usernameVal}</Link>
                     </p>
                   )}
                   <div className="grid grid-2">

@@ -24,7 +24,15 @@ function cacheSet(path: string, at: number, data: any) {
 export function clearClientSession() {
   bustCache();
   clearOutbox();
-  try { sessionStorage.removeItem("ff_prewarm_v10"); } catch {}
+  try {
+    sessionStorage.removeItem("ff_prewarm_v10");
+    for (const k of ["ff_avatar", "ff_title", "ff_pet", "ff_room_mid", "ff_daily_target_min", "ff_week_start"]) {
+      localStorage.removeItem(k);
+    }
+    if ("caches" in window) {
+      caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).catch(() => {});
+    }
+  } catch {}
   try { navigator.serviceWorker?.controller?.postMessage({ type: "LOGOUT" }); } catch {}
 }
 

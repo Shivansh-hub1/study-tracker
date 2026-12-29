@@ -115,7 +115,7 @@ export default function ProgressPage() {
             </defs>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} minTickGap={24} {...AX} />
-            <YAxis tickFormatter={metric === "minutes" ? (v) => `${Math.round(v / 60)}h` : undefined} {...AX} />
+            <YAxis tickFormatter={metric === "minutes" ? (v) => (v === 0 ? "0h" : v < 60 ? `${Math.round(v)}m` : `${+(v / 60).toFixed(1)}h`) : undefined} {...AX} />
             <Tooltip {...TT} formatter={(v: any) => [metric === "minutes" ? fmtMinutes(Number(v)) : v, metric === "minutes" ? "Focus time" : "Sessions"]} />
             <Area type="monotone" dataKey={metric} stroke="var(--accent)" strokeWidth={2.5} fill="url(#pGrad)" />
           </AreaChart>
@@ -130,7 +130,7 @@ export default function ProgressPage() {
             <BarChart data={weeklyBar} margin={{ left: -18, right: 8, top: 6 }}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="week" {...AX} />
-              <YAxis tickFormatter={(v) => `${Math.round(v / 60)}h`} {...AX} />
+              <YAxis tickFormatter={(v) => (v === 0 ? "0h" : v < 60 ? `${Math.round(v)}m` : `${+(v / 60).toFixed(1)}h`)} {...AX} />
               <Tooltip
                 {...TT}
                 formatter={(v: any, n: any, p: any) => [`${fmtMinutes(Number(v))} ${p?.payload?.delta ? `(${p.payload.delta > 0 ? "+" : ""}${p.payload.delta}%)` : ""}`, "Focus time"]}
@@ -148,7 +148,7 @@ export default function ProgressPage() {
             <LineChart data={stats.monthly} margin={{ left: -18, right: 8, top: 6 }}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="month" {...AX} />
-              <YAxis yAxisId="l" tickFormatter={(v) => `${Math.round(v / 60)}h`} {...AX} />
+              <YAxis yAxisId="l" tickFormatter={(v) => (v === 0 ? "0h" : v < 60 ? `${Math.round(v)}m` : `${+(v / 60).toFixed(1)}h`)} {...AX} />
               <YAxis yAxisId="r" orientation="right" {...AX} />
               <Tooltip {...TT} formatter={(v: any, n: any) => [n === "minutes" ? fmtMinutes(Number(v)) : v, n === "minutes" ? "Focus time" : "Sessions"]} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -213,7 +213,7 @@ export default function ProgressPage() {
             <BarChart data={hourlyLabeled} margin={{ left: -24, right: 4, top: 6 }}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="hour" tickFormatter={(h) => `${h}h`} interval={2} {...AX} />
-              <YAxis tickFormatter={(v) => `${Math.round(v / 60)}h`} {...AX} />
+              <YAxis tickFormatter={(v) => (v === 0 ? "0h" : v < 60 ? `${Math.round(v)}m` : `${+(v / 60).toFixed(1)}h`)} {...AX} />
               <Tooltip {...TT} formatter={(v: any) => [fmtMinutes(Number(v)), "Focus time"]} labelFormatter={(h) => `${h}:00`} cursor={{ fill: "var(--accent-soft)" }} />
               <Bar dataKey="minutes" fill="var(--accent-2)" radius={[4, 4, 0, 0]} />
             </BarChart>

@@ -8,19 +8,21 @@
 
 ## Execution & Validation (Highest Priority)
 1. **[2026-11-30] `next.config.mjs` ignores TypeScript and ESLint errors during `next build`**
-   Do instead: always run `npx tsc --noEmit` alongside `npm run build` to verify types before finishing.
-2. **[2026-11-30] App layouts target Cloudflare Edge (`runtime = "edge"`)**
-   Do instead: avoid Node-only modules in `app/` or `components/` and verify `npm run build` succeeds.
-3. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped `v < 7..9` on existing DBs, and rapid pushes can miss Cloudflare Worker CI auto-builds**
-   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v`, update both `SCHEMA` and `if (v < N)`, and verify Cloudflare Worker build outcome before calling live API changes shipped.
+   Do instead: always run `npx.cmd tsc --noEmit` alongside `npm run build` to verify types before finishing.
+2. **[2026-12-29] `bcryptjs` async APIs (`hash`/`compare`) call `setImmediate` and crash Next.js 14 Edge Runtime**
+   Do instead: keep `bcrypt.hashSync` / `bcrypt.compareSync` in Edge routes (`runtime = "edge"`).
+3. **[2026-12-29] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline` responses in `.next/cache/fetch-cache/` and Edge bundles isolate module caches**
+   Do instead: keep `fetch: (i, init) => globalThis.fetch(i, { ...init, cache: "no-store" })` in `lib/db.ts`, clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and verify `auth_sessions` directly in DB rather than per-route `Map` caches.
+4. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped newer migrations**
+   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v` (now `15`), update both `SCHEMA` and `if (v < N)`, and verify Cloudflare Worker build outcome before calling live API changes shipped.
 
 ## Shell & Command Reliability
 1. **[2026-11-30] PowerShell `Get-ChildItem -Recurse -Exclude node_modules` still traverses `node_modules` and unquoted `(app)` paths fail**
    Do instead: use `git ls-files` for source discovery and double-quote route-group paths like `"app\(app)"`.
 2. **[2026-11-30] Windows requires `npx.cmd` and `npx` daemons can orphan child `node.exe` listeners on cancel**
    Do instead: invoke `npx.cmd` for npm binaries, and run background Next.js servers via `node node_modules/next/dist/bin/next ...` on a dedicated port so `manage_task kill` terminates the real process cleanly.
-3. **[2026-12-06] PowerShell 5.1 does not fail on nonzero child exit codes with `;`, and Node 24 lacks native `better-sqlite3` prebuilds**
-   Do instead: check `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` between `;`-chained checks, and use `@libsql/client` (`file:...`) for local SQLite QA scripts.
+3. **[2026-12-29] Node 24 lacks native `better-sqlite3` prebuilds; plain `npm ci` fails and can leave `@libsql/client` corrupted**
+   Do instead: run `npm ci --ignore-scripts --no-audit --no-fund`, and for live Edge-runtime SQLite testing use a local Hrana v2 HTTP bridge (`node:sqlite`) pointed at a scratch DB instead of touching `data/study.db`.
 
 ## Domain Behavior Guardrails
 1. **[2026-11-30] UI appearance preferences live in `localStorage` + `Providers.tsx` + pre-paint `app/layout.tsx` script, not `/api/settings`**

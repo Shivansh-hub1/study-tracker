@@ -17,7 +17,7 @@ async function ensureInit(): Promise<any> {
   if (!pub || !priv) return null;
   try {
     webpushClient = (await import("web-push")).default;
-    webpushClient.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:no-reply@focusflow.app", pub, priv);
+    webpushClient.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:no-reply@shivanshdev.qzz.io", pub, priv);
     inited = true;
     return webpushClient;
   } catch {

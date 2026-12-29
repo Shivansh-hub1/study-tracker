@@ -43,7 +43,7 @@ export function patchWorkerSource(src) {
     for (const m of code.matchAll(expRe)) lastMatch = m;
     if (lastMatch && lastMatch.index !== undefined) {
       const id = lastMatch[1];
-      const sched = `${id}.scheduled=async(event,env,ctx)=>{const p=event.cron==="30 14 * * SUN"?"/api/cron/weekly-digest":"/api/cron/daily-email";const h=env.CRON_SECRET?{authorization:"Bearer "+env.CRON_SECRET}:{};const r=await ${id}.fetch(new Request("https://tracker.devshivansh.in"+p,{headers:h}),env,ctx);if(!r.ok)throw new Error("Cron "+p+" failed: "+r.status)};`;
+      const sched = `${id}.scheduled=async(event,env,ctx)=>{const p=event.cron==="30 14 * * SUN"?"/api/cron/weekly-digest":"/api/cron/daily-email";const base=(env.NEXT_PUBLIC_SITE_URL||"https://shivanshdev.qzz.io").replace(/\\/+$/,"");const h=env.CRON_SECRET?{authorization:"Bearer "+env.CRON_SECRET}:{};const r=await ${id}.fetch(new Request(base+p,{headers:h}),env,ctx);if(!r.ok)throw new Error("Cron "+p+" failed: "+r.status)};`;
       code = code.slice(0, lastMatch.index) + sched + code.slice(lastMatch.index);
       cronAttached = true;
     }

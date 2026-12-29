@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { getSessionUser } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { getSessionUser, COOKIE } from "@/lib/auth";
 import AppShell from "@/components/AppShell";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +14,9 @@ export const metadata: Metadata = {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
   if (!user) {
-    // Guest mode: allows public timer to function local-first without a blank screen
+    const staleSession = Boolean(cookies().get(COOKIE)?.value);
     return (
-      <AppShell user={{ id: 0, name: "Guest Learner", email: "Local session", role: "guest" }}>
+      <AppShell user={{ id: 0, name: "Guest Learner", email: "Local session", role: "guest" }} staleSession={staleSession}>
         {children}
       </AppShell>
     );

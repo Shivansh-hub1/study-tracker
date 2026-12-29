@@ -83,7 +83,7 @@ export default function RoomLobbyPage() {
             className="input"
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            placeholder="ENTER ROOM CODE (e.g. FLOW42)"
+            placeholder="CODE (e.g. FLOW42)"
             maxLength={12}
             style={{ textTransform: "uppercase", fontWeight: 700, textAlign: "center", letterSpacing: 1 }}
           />

@@ -33,27 +33,28 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const db = await getDb();
 
-  let name = String(body.name || "").trim();
-  let config: Record<string, any> = body.config && typeof body.config === "object" ? body.config : {};
+  let name = String(body.name || "").trim().slice(0, 80);
+  let config: Record<string, any> = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : {};
+  if (JSON.stringify(config).length > 16000) return NextResponse.json({ error: "Config too large" }, { status: 400 });
   let slots: any[] = [];
   let warnings: string[] = [];
 
   if (body.preset === "night_owl_jee") {
     const userSubjects = (await db.all("SELECT id, name FROM subjects WHERE user_id = ?", user.id)) as Array<{ id: number; name: string }>;
     const preset = buildNightOwlJeeSchedule(userSubjects);
-    name = name || preset.name;
+    name = (name || preset.name).slice(0, 80);
     config = { ...preset.config, ...config };
-    slots = Array.isArray(body.slots) && body.slots.length > 0 ? normalizeSlots(body.slots) : preset.slots;
+    slots = Array.isArray(body.slots) && body.slots.length > 0 ? normalizeSlots(body.slots.slice(0, 200)) : preset.slots;
   } else if (Array.isArray(body.slots)) {
     name = name || "Study Timetable";
-    slots = normalizeSlots(body.slots);
+    slots = normalizeSlots(body.slots.slice(0, 200));
     if (slots.length === 0) return NextResponse.json({ error: "Add at least one valid slot" }, { status: 400 });
   } else {
     const cfg = body.config as TTConfig;
     if (!cfg?.days || !cfg?.subjects) return NextResponse.json({ error: "Invalid config" }, { status: 400 });
     name = name || "Weekly plan";
     const gen = generateTimetable(cfg);
-    slots = gen.slots;
+    slots = gen.slots.slice(0, 200);
     warnings = gen.warnings;
   }
 

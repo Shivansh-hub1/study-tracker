@@ -42,7 +42,8 @@ export async function POST(req: NextRequest) {
   if (!Number.isInteger(d) || d < 0 || d > 6) return NextResponse.json({ error: "day must be 0 (Mon)–6 (Sun)" }, { status: 400 });
   const db = await getDb();
   let sid: number | null = subject_id ? Number(subject_id) : null;
-  if (sid) {
+  if (sid !== null) {
+    if (!Number.isInteger(sid) || sid <= 0) return NextResponse.json({ error: "Invalid subject" }, { status: 400 });
     const ok = await db.get("SELECT id FROM subjects WHERE id = ? AND user_id = ?", sid, user.id);
     if (!ok) return NextResponse.json({ error: "Invalid subject" }, { status: 400 });
   }
@@ -61,10 +62,11 @@ export async function PATCH(req: NextRequest) {
 
   bustUser(user.id);
   const { id, done } = await req.json().catch(() => ({}));
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const pid = Number(id);
+  if (!Number.isInteger(pid) || pid <= 0) return NextResponse.json({ error: "id required" }, { status: 400 });
   const db = await getDb();
   await db.run("UPDATE planner_blocks SET done_week = ? WHERE id = ? AND user_id = ?",
-    done ? mondayKey(new Date()) : "", Number(id), user.id);
+    done ? mondayKey(new Date()) : "", pid, user.id);
   return NextResponse.json({ ok: true });
 }
 
@@ -75,8 +77,9 @@ export async function DELETE(req: NextRequest) {
 
   bustUser(user.id);
   const id = Number(new URL(req.url).searchParams.get("id"));
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const pid = Number(id);
+  if (!Number.isInteger(pid) || pid <= 0) return NextResponse.json({ error: "id required" }, { status: 400 });
   const db = await getDb();
-  await db.run("DELETE FROM planner_blocks WHERE id = ? AND user_id = ?", id, user.id);
+  await db.run("DELETE FROM planner_blocks WHERE id = ? AND user_id = ?", pid, user.id);
   return NextResponse.json({ ok: true });
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { limit, tooMany } from "@/lib/rate-limit";
 import { DPDP_NOTICE_VERSION, DPDP_PURPOSES, GRIEVANCE_OFFICER } from "@/lib/dpdp";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ function csvEsc(v: any) {
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await limit(`export:${user.id}`, 15, 3600))) return tooMany(3600);
   const format = new URL(req.url).searchParams.get("format") || "json";
   const db = await getDb();
 

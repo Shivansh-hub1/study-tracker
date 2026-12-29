@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { getDb, ensureSettings } from "./db";
-import { signToken, setAuthCookie } from "./auth";
+import { signToken, setAuthCookie, signUnsubscribeToken } from "./auth";
 import { sendWelcome } from "./mailer";
 
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -18,51 +18,58 @@ export function getGoogleConfig() {
 
 export function getGoogleRedirectUri(req?: { headers: { get: (name: string) => string | null } }) {
   if (process.env.GOOGLE_REDIRECT_URI) return process.env.GOOGLE_REDIRECT_URI;
-  if (req) {
-    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-    const proto = req.headers.get("x-forwarded-proto") || (process.env.NODE_ENV === "production" ? "https" : "http");
-    if (host) return `${proto}://${host}/api/auth/google/callback`;
+  const configuredBase = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "production") {
+    return `${configuredBase || "https://shivanshdev.qzz.io"}/api/auth/google/callback`;
   }
-  const base = process.env.NEXT_PUBLIC_SITE_URL || "https://tracker.devshivansh.in";
-  return `${base.replace(/\/$/, "")}/api/auth/google/callback`;
+  if (req) {
+    const host = req.headers.get("host");
+    if (host && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+      return `http://${host}/api/auth/google/callback`;
+    }
+  }
+  return `${configuredBase || "http://localhost:3000"}/api/auth/google/callback`;
 }
 
 export type GoogleProfile = {
   email: string;
   name?: string | null;
   picture?: string | null;
+  emailVerified?: boolean;
 };
 
 export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfile | null> {
   const { clientId } = getGoogleConfig();
-  // 1. Try local cryptographic verification against Google's public JWKS
+  // Reject rather than skip audience verification when GOOGLE_CLIENT_ID is unset.
+  if (!clientId) return null;
   try {
     const { payload } = await jwtVerify(idToken, GOOGLE_JWKS, {
       issuer: ["https://accounts.google.com", "accounts.google.com"],
-      audience: clientId || undefined,
+      audience: clientId,
     });
-    if (payload.email && typeof payload.email === "string") {
+    if (payload.email && typeof payload.email === "string" && payload.email_verified === true) {
       return {
         email: payload.email,
         name: typeof payload.name === "string" ? payload.name : null,
         picture: typeof payload.picture === "string" ? payload.picture : null,
+        emailVerified: true,
       };
     }
   } catch {
     // Fall back to Google's tokeninfo API
   }
 
-  // 2. Tokeninfo API fallback
   try {
     const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
     if (!res.ok) return null;
     const data = await res.json();
-    if (clientId && data.aud !== clientId) return null;
-    if (!data.email) return null;
+    if (data.aud !== clientId) return null;
+    if (!data.email || (data.email_verified !== true && data.email_verified !== "true")) return null;
     return {
       email: data.email,
       name: data.name || null,
       picture: data.picture || null,
+      emailVerified: true,
     };
   } catch {
     return null;
@@ -71,23 +78,25 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfil
 
 export async function findOrCreateGoogleUser(profile: GoogleProfile) {
   const em = profile.email.toLowerCase().trim();
+  const safePic = typeof profile.picture === "string" && profile.picture.startsWith("https://") && profile.picture.length <= 512
+    ? profile.picture
+    : null;
   const db = await getDb();
   const existing = (await db.get("SELECT id, name, pfp FROM users WHERE email = ?", em)) as any;
 
   if (existing) {
-    // Sync pfp if user doesn't have one and Google provided one
-    if (!existing.pfp && profile.picture) {
-      db.run("UPDATE users SET pfp = ?, last_active_at = ? WHERE id = ?", profile.picture, new Date().toISOString(), existing.id).catch(() => {});
+    if (!existing.pfp && safePic) {
+      db.run("UPDATE users SET pfp = ?, last_active_at = ? WHERE id = ?", safePic, new Date().toISOString(), existing.id).catch(() => {});
     } else {
       db.run("UPDATE users SET last_active_at = ? WHERE id = ?", new Date().toISOString(), existing.id).catch(() => {});
     }
     const token = await signToken(existing.id);
     setAuthCookie(token);
-    return { id: existing.id, isNew: false };
+    return { id: existing.id, isNew: false, token };
   }
 
-  // Create new user (Sign up)
   const displayName = (profile.name || em.split("@")[0] || "Learner").trim().slice(0, 60);
+  // hashSync: bcryptjs async calls setImmediate, which crashes the Edge runtime.
   const randomPwHash = bcrypt.hashSync(crypto.randomUUID(), 10);
   const now = new Date().toISOString();
 
@@ -97,7 +106,7 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile) {
     em,
     randomPwHash,
     "user",
-    profile.picture || null,
+    safePic,
     now,
     now,
     now
@@ -111,12 +120,13 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile) {
   ).catch(() => {});
 
   try {
-    await sendWelcome(em, displayName);
+    const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");
+    await sendWelcome(em, displayName, `${base}/api/unsubscribe?token=${encodeURIComponent(await signUnsubscribeToken(newUserId))}`);
   } catch (e) {
     console.error("Welcome email failed", e);
   }
 
   const token = await signToken(newUserId);
   setAuthCookie(token);
-  return { id: newUserId, isNew: true };
+  return { id: newUserId, isNew: true, token };
 }

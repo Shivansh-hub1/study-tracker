@@ -8,9 +8,9 @@ import { useToast } from "@/components/Providers";
 
 const PRESETS = [60, 90, 120, 180, 240, 300, 360];
 
-export default function DailyGoalRing() {
-  const { data: dashData } = useFetch("/api/dashboard");
-  const { data: settingsData } = useFetch("/api/settings");
+export default function DailyGoalRing({ isGuest = false }: { isGuest?: boolean }) {
+  const { data: dashData } = useFetch(isGuest ? null : "/api/dashboard");
+  const { data: settingsData } = useFetch(isGuest ? null : "/api/settings");
   const { toast } = useToast();
   const [targetMin, setTargetMin] = useState(120);
   const [open, setOpen] = useState(false);
@@ -42,6 +42,7 @@ export default function DailyGoalRing() {
     return () => window.removeEventListener("ff:goal-updated", onGoal);
   }, []);
 
+  if (isGuest) return null;
   const pct = Math.min(1, Math.max(0, todayMin / Math.max(1, targetMin)));
   const isDone = todayMin >= targetMin;
   const size = 30;

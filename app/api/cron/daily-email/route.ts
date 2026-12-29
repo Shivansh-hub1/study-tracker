@@ -1,30 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getUserEmailContext, istDateKey, istMinutesOfDay, parseTimeMinutes } from "@/lib/email-ctx";
-import { sendDaily } from "@/lib/mailer";
+import { sendDaily, mailConfigured } from "@/lib/mailer";
 import { sendPushToUser } from "@/lib/push";
+import { cronAuthorized } from "@/lib/cron-auth";
+import { signUnsubscribeToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 export const maxDuration = 60;
 
-/*
- * Daily email — runs every 30 min; sends once per day when user's daily_email_time (IST) is reached.
- * For every recently-active user (excluding admin opt-outs):
- *   - studied today  → progress email (streak safe)
- *   - streak > 0, nothing today → "streak breaks tonight" warning
- *   - no streak & nothing today → skipped (no spam)
- * Protect with CRON_SECRET env — Vercel / Cloudflare scheduled handler sends it automatically.
- */
-
 export async function GET(req: NextRequest) {
-  if (process.env.CRON_SECRET) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  } else if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 401 });
+  if (!cronAuthorized(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const db = await getDb();
@@ -32,8 +20,8 @@ export async function GET(req: NextRequest) {
   const todayK = istDateKey(now);
   const nowMin = istMinutesOfDay(now);
   const activeCutoff = new Date(now.getTime() - 14 * 86400000).toISOString();
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");
 
-  // recently active users only (logged in within 14 days), emails not disabled
   const users = (await db.all(
     `SELECT u.id, COALESCE(s.daily_email_time, '19:00') as daily_email_time,
             COALESCE(s.last_daily_email_day, '') as last_daily_email_day
@@ -47,59 +35,59 @@ export async function GET(req: NextRequest) {
 
   let sent = 0;
   let skipped = 0;
-  const errors: string[] = [];
-  const atRisk: Array<{ id: number; streak: number }> = [];
-
-  // one pass: fetch each user's stats once, reuse for email + push decision
-  for (const { id, daily_email_time, last_daily_email_day } of users) {
-    if (last_daily_email_day === todayK || nowMin < parseTimeMinutes(daily_email_time)) {
-      skipped++;
-      continue;
-    }
-    try {
-      const ctx = await getUserEmailContext(db, id);
-      if (!ctx) { skipped++; continue; }
-
-      if (ctx.studiedMin === 0 && ctx.streak === 0) {
-        skipped++; // inactive, nothing to say
-        continue;
-      }
-
-      if (ctx.studiedMin === 0 && ctx.streak > 0) atRisk.push({ id, streak: ctx.streak });
-
-      const ok = await sendDaily({
-        to: ctx.email,
-        name: ctx.name,
-        studiedMin: ctx.studiedMin,
-        streak: ctx.streak,
-        atRisk: ctx.studiedMin === 0,
-        frozenToday: ctx.frozenToday,
-        freezeStock: ctx.freezeStock,
-      });
-      if (ok) {
-        sent++;
-        await db.run(
-          `INSERT INTO settings (user_id, last_daily_email_day) VALUES (?, ?)
-           ON CONFLICT(user_id) DO UPDATE SET last_daily_email_day = excluded.last_daily_email_day`,
-          id, todayK
-        );
-      } else skipped++;
-    } catch (e: any) {
-      errors.push(`user ${id}: ${e?.message || "failed"}`);
-    }
-  }
-
-  // Web push: only the at-risk users (email already covers the recap).
-  // Skips users with no subscription / push not configured.
   let pushed = 0;
-  for (const r of atRisk) {
-    try {
-      pushed += await sendPushToUser(db, r.id, {
-        title: `⚠️ ${r.streak}-day streak breaks tonight`,
-        body: "One 15-minute session saves it — tap to start one.",
-        url: "/timer",
-      });
-    } catch { /* push must never fail the cron */ }
+  const errors: string[] = [];
+
+  const BATCH = 5;
+  for (let i = 0; i < users.length; i += BATCH) {
+    await Promise.all(users.slice(i, i + BATCH).map(async ({ id, daily_email_time, last_daily_email_day }) => {
+      if (last_daily_email_day === todayK || nowMin < parseTimeMinutes(daily_email_time)) {
+        skipped++;
+        return;
+      }
+      try {
+        const ctx = await getUserEmailContext(db, id);
+        if (!ctx || (ctx.studiedMin === 0 && ctx.streak === 0) || (ctx.studiedMin === 0 && ctx.frozenToday)) {
+          skipped++;
+          return;
+        }
+        let emailSent = false;
+        if (mailConfigured()) {
+          await db.run("INSERT OR IGNORE INTO settings (user_id) VALUES (?)", id);
+          const claim = await db.run(
+            "UPDATE settings SET last_daily_email_day = ? WHERE user_id = ? AND COALESCE(last_daily_email_day, '') != ?",
+            todayK, id, todayK
+          );
+          if (claim.changes === 1) {
+            const unsubUrl = `${baseUrl}/api/unsubscribe?token=${encodeURIComponent(await signUnsubscribeToken(id))}`;
+            emailSent = await sendDaily({
+              to: ctx.email,
+              name: ctx.name,
+              studiedMin: ctx.studiedMin,
+              streak: ctx.streak,
+              atRisk: ctx.studiedMin === 0,
+              frozenToday: ctx.frozenToday,
+              freezeStock: ctx.freezeStock,
+              unsubscribeUrl: unsubUrl,
+            });
+          }
+        }
+        if (emailSent) sent++;
+        else skipped++;
+
+        if (ctx.studiedMin === 0 && ctx.streak > 0 && !ctx.frozenToday) {
+          try {
+            pushed += await sendPushToUser(db, id, {
+              title: `⚠️ ${ctx.streak}-day streak breaks tonight`,
+              body: "One 15-minute session saves it — tap to start one.",
+              url: "/timer",
+            });
+          } catch {}
+        }
+      } catch (e: any) {
+        errors.push(`user ${id}: ${e?.message || "failed"}`);
+      }
+    }));
   }
 
   return NextResponse.json({ ok: true, users: users.length, sent, skipped, pushed, errors: errors.slice(0, 5) });

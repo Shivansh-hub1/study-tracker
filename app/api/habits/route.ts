@@ -58,9 +58,10 @@ export async function POST(req: NextRequest) {
   const { name, color } = await req.json().catch(() => ({}));
   if (!name?.trim()) return NextResponse.json({ error: "Habit name is required" }, { status: 400 });
   const db = await getDb();
+  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(color || "")) ? String(color) : "#10b981";
   const info = await db.run(
     "INSERT INTO habits (user_id, name, color, created_at) VALUES (?,?,?,?)",
-    user.id, String(name).trim().slice(0, 60), String(color || "#10b981").slice(0, 20), new Date().toISOString()
+    user.id, String(name).trim().slice(0, 60), safeColor, new Date().toISOString()
   );
   const row = await db.get("SELECT * FROM habits WHERE id = ?", info.lastInsertRowid);
   return NextResponse.json({ habit: row }, { status: 201 });
@@ -74,15 +75,16 @@ export async function PATCH(req: NextRequest) {
 
   bustUser(user.id);
   const { id, day } = await req.json().catch(() => ({}));
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const hid = Number(id);
+  if (!Number.isInteger(hid) || hid <= 0) return NextResponse.json({ error: "id required" }, { status: 400 });
   const offsetMin = parseOffset(new URL(req.url).searchParams.get("offset"));
   const k = /^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) ? String(day) : dateKey(new Date(Date.now() + offsetMin * 60000));
   const db = await getDb();
-  const own = await db.get("SELECT id FROM habits WHERE id = ? AND user_id = ?", Number(id), user.id);
+  const own = await db.get("SELECT id FROM habits WHERE id = ? AND user_id = ?", hid, user.id);
   if (!own) return NextResponse.json({ error: "Invalid habit" }, { status: 400 });
-  const has = await db.get("SELECT day FROM habit_logs WHERE user_id = ? AND habit_id = ? AND day = ?", user.id, Number(id), k);
-  if (has) await db.run("DELETE FROM habit_logs WHERE user_id = ? AND habit_id = ? AND day = ?", user.id, Number(id), k);
-  else await db.run("INSERT OR IGNORE INTO habit_logs (user_id, habit_id, day) VALUES (?,?,?)", user.id, Number(id), k);
+  const has = await db.get("SELECT day FROM habit_logs WHERE user_id = ? AND habit_id = ? AND day = ?", user.id, hid, k);
+  if (has) await db.run("DELETE FROM habit_logs WHERE user_id = ? AND habit_id = ? AND day = ?", user.id, hid, k);
+  else await db.run("INSERT OR IGNORE INTO habit_logs (user_id, habit_id, day) VALUES (?,?,?)", user.id, hid, k);
   return NextResponse.json({ ok: true, done: !has });
 }
 
@@ -93,7 +95,7 @@ export async function DELETE(req: NextRequest) {
 
   bustUser(user.id);
   const id = Number(new URL(req.url).searchParams.get("id"));
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "id required" }, { status: 400 });
   const db = await getDb();
   await db.run("DELETE FROM habit_logs WHERE habit_id = ? AND user_id = ?", id, user.id);
   await db.run("DELETE FROM habits WHERE id = ? AND user_id = ?", id, user.id);

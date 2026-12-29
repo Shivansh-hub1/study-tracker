@@ -264,7 +264,6 @@ export default function SessionsPage() {
           min-width: 140px;
         }
         .date-group-header {
-          position: sticky; top: 0; z-index: 2;
           background: var(--surface);
           border-bottom: 1px solid var(--border);
           padding: 10px 14px;
@@ -356,7 +355,7 @@ export default function SessionsPage() {
                       <div className="date-group-header">
                         <Clock size={12} />
                         {label}
-                        <span className="badge" style={{ marginLeft: 8, fontSize: 11 }}>{groupSessions.length} sessions · {fmtMinutes(Math.round(dayTotal / 60))}</span>
+                        <span className="badge" style={{ marginLeft: 8, fontSize: 11 }}>{groupSessions.length} {groupSessions.length === 1 ? "session" : "sessions"} · {fmtMinutes(Math.round(dayTotal / 60))}</span>
                       </div>
                       <div className="table-wrap">
                       <table className="table">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getGoogleConfig, getGoogleRedirectUri, findOrCreateGoogleUser } from "@/lib/google-auth";
+import { safeEqual } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
     parsedState = null;
   }
 
-  if (!parsedState || parsedState.state !== state) {
+  if (!parsedState || !parsedState.state || !safeEqual(String(parsedState.state), state)) {
     return failRedirect("invalid_state");
   }
 
@@ -90,18 +91,25 @@ export async function GET(req: NextRequest) {
     return failRedirect("network_error", nextDest);
   }
 
-  if (!profile.email || profile.email_verified === false) {
+  if (!profile.email || profile.email_verified !== true) {
     return failRedirect("no_email", nextDest);
   }
 
-  // Clean up OAuth state cookie
-  cookies().set("g_oauth_state", "", { maxAge: 0, path: "/" });
+  // Clean up OAuth state cookie with matching attributes
+  cookies().set("g_oauth_state", "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: process.env.NODE_ENV === "production",
+  });
 
   // Log in or sign up the user
   await findOrCreateGoogleUser({
     email: profile.email,
     name: profile.name || null,
     picture: profile.picture || null,
+    emailVerified: true,
   });
 
   return NextResponse.redirect(new URL(nextDest, req.url));

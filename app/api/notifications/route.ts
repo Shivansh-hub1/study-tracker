@@ -34,30 +34,25 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
 
   if (body?.all) {
-    const rows = await db.all<{ id: number }>(
-      "SELECT id FROM app_notifications WHERE target_user_id IS NULL OR target_user_id = ?",
-      user.id
+    await db.run(
+      `INSERT OR IGNORE INTO notification_reads (user_id, notification_id, read_at)
+       SELECT ?, id, ? FROM app_notifications WHERE target_user_id IS NULL OR target_user_id = ?`,
+      user.id, now, user.id
     );
-    for (const row of rows) {
-      await db.run(
-        "INSERT OR IGNORE INTO notification_reads (user_id, notification_id, read_at) VALUES (?,?,?)",
-        user.id,
-        row.id,
-        now
-      );
-    }
     return NextResponse.json({ ok: true });
   }
 
-  const ids: number[] = Array.isArray(body?.ids)
-    ? body.ids.map(Number).filter((n: number) => Number.isFinite(n) && n > 0)
-    : [];
-  for (const id of ids) {
+  const rawIds = Array.isArray(body?.ids) ? (body.ids as unknown[]) : [];
+  const ids: number[] = Array.from(
+    new Set(rawIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0))
+  ).slice(0, 100);
+  if (ids.length > 0) {
+    const ph = ids.map(() => "?").join(",");
     await db.run(
-      "INSERT OR IGNORE INTO notification_reads (user_id, notification_id, read_at) VALUES (?,?,?)",
-      user.id,
-      id,
-      now
+      `INSERT OR IGNORE INTO notification_reads (user_id, notification_id, read_at)
+       SELECT ?, id, ? FROM app_notifications
+       WHERE id IN (${ph}) AND (target_user_id IS NULL OR target_user_id = ?)`,
+      user.id, now, ...ids, user.id
     );
   }
   return NextResponse.json({ ok: true });

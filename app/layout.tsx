@@ -50,7 +50,9 @@ export async function generateMetadata(): Promise<Metadata> {
       follow: true,
       googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
     },
-    verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || "google-site-verification-focusflow" },
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION } }
+      : {}),
     icons: {
       icon: "/icon.svg",
       apple: "/apple-icon.svg",
@@ -97,7 +99,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         keywords: SITE_KEYWORDS.join(", "),
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
         featureList: "Focus timer & Pomodoro, DSA tracker roadmap, WebDev tracker roadmap, Smart revision planner, Habits & streaks, Progress analytics, Achievements & sharing",
-        aggregateRating: { "@type": "AggregateRating", ratingValue: "4.9", reviewCount: "127", bestRating: "5", worstRating: "1" },
       },
       {
         "@type": "Organization",

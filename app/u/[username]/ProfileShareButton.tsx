@@ -14,8 +14,9 @@ export default function ProfileShareButton({ username, name, streak, totalHours 
     } catch {}
   };
 
+  const profileUrl = `https://shivanshdev.qzz.io/u/${encodeURIComponent(username)}`;
   const tweetText = encodeURIComponent(
-    `🔥 Check out my verified ${streak}-day study streak & ${totalHours}h of deep work on FocusFlow!\n\n${typeof window !== "undefined" ? window.location.href : `https://tracker.devshivansh.in/u/${username}`}`
+    `🔥 Check out my verified ${streak}-day study streak & ${totalHours}h of deep work on FocusFlow!\n\n${profileUrl}`
   );
 
   return (

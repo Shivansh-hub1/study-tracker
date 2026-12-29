@@ -27,7 +27,7 @@ export function TrendChart({ daily }: { daily: Array<{ date: string; minutes: nu
         </defs>
         <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="date" tick={{ fontSize: 10, fill: "var(--muted)" }} tickFormatter={(d) => d.slice(5)} tickLine={false} axisLine={false} minTickGap={24} />
-        <YAxis tick={{ fontSize: 10, fill: "var(--muted)" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v / 60)}h`} />
+        <YAxis tick={{ fontSize: 10, fill: "var(--muted)" }} tickLine={false} axisLine={false} tickFormatter={(v) => (v === 0 ? "0h" : v < 60 ? `${Math.round(v)}m` : `${+(v / 60).toFixed(1)}h`)} />
         <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={{ fontWeight: 700 }} formatter={(v: any) => [fmtMinutes(Number(v)), "Focused"]} />
         <Area type="monotone" dataKey="minutes" stroke="var(--accent)" strokeWidth={2.5} fill="url(#dashGrad)" />
       </AreaChart>

@@ -32,13 +32,17 @@ export async function POST(req: NextRequest) {
 
   bustUser(user.id);
   const { name, color, icon, target_minutes } = await req.json().catch(() => ({}));
-  if (!name?.trim()) return NextResponse.json({ error: "Subject name is required" }, { status: 400 });
+  const cleanName = String(name || "").trim().slice(0, 60);
+  if (!cleanName) return NextResponse.json({ error: "Subject name is required" }, { status: 400 });
+  const cleanColor = typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : "#6366f1";
+  const tgt = Number(target_minutes ?? 300);
+  const cleanTarget = Number.isFinite(tgt) ? Math.max(0, Math.min(10080, Math.round(tgt))) : 300;
   const db = await getDb();
   const safeIcon = normalizeSubjectIcon(icon);
   const info = await db.run(
     "INSERT INTO subjects (user_id, name, color, icon, target_minutes, created_at) VALUES (?,?,?,?,?,?)",
-    user.id, String(name).trim(), color || "#6366f1", safeIcon, Math.max(0, Number(target_minutes) || 300), new Date().toISOString()
+    user.id, cleanName, cleanColor, safeIcon, cleanTarget, new Date().toISOString()
   );
-  const row = await db.get("SELECT * FROM subjects WHERE id = ?", info.lastInsertRowid);
+  const row = await db.get("SELECT * FROM subjects WHERE id = ? AND user_id = ?", info.lastInsertRowid, user.id);
   return NextResponse.json({ subject: row }, { status: 201 });
 }

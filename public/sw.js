@@ -1,7 +1,7 @@
 // Service Worker for FocusFlow PWA & Desktop Shell
 // Provides full offline page shell caching, static chunk caching, and clean auth handling.
 
-if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostname.endsWith(".vercel.app")) {
+if (self.location.hostname !== "shivanshdev.qzz.io" && self.location.hostname.endsWith(".vercel.app")) {
   self.addEventListener("install", () => self.skipWaiting());
   self.addEventListener("activate", (event) => {
     event.waitUntil(
@@ -9,7 +9,7 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     );
   });
 } else {
-  const CACHE_NAME = "focusflow-v11";
+  const CACHE_NAME = "focusflow-v12";
   const PUBLIC_PRECACHE = [
     "/",
     "/timer",
@@ -21,8 +21,8 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     "/opengraph-image",
   ];
 
-  // Public auth screens stay strictly network-only so login/signup redirects never loop.
-  const SIGN_IN_PAGES = ["/login", "/signup", "/forgot", "/reset"];
+  // Public auth screens & sensitive admin console stay strictly network-only.
+  const SIGN_IN_PAGES = ["/login", "/signup", "/forgot", "/reset", "/admin"];
 
   const CORE_APP_ROUTES = [
     "/dashboard",
@@ -220,8 +220,8 @@ if (self.location.hostname !== "tracker.devshivansh.in" && self.location.hostnam
     event.waitUntil(
       self.registration.showNotification(data.title, {
         body: data.body,
-        icon: "/icon-192.png",
-        badge: "/icon-72.png",
+        icon: "/icon-192.webp",
+        badge: "/icon-192.webp",
         vibrate: [200, 100, 200],
         data: { url: data.url || "/" },
         actions: [

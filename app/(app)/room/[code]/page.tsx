@@ -29,6 +29,7 @@ type Reaction = {
 
 type RoomData = {
   code: string;
+  hostId: string | null;
   timer: {
     durationSec: number;
     remainingSec: number;
@@ -56,33 +57,26 @@ export default function StudyRoomPage() {
   const [localRemaining, setLocalRemaining] = useState<number>(1500);
   const [floatingReactions, setFloatingReactions] = useState<Reaction[]>([]);
   const seenReactionsRef = useRef<Set<string>>(new Set());
+  const taskRef = useRef("");
+  const modeRef = useRef<"work" | "break">("work");
+  useEffect(() => { taskRef.current = myTask; }, [myTask]);
+  useEffect(() => { modeRef.current = room?.timer.mode === "break" ? "break" : "work"; }, [room?.timer.mode]);
 
-  // Setup client member ID and name
   useEffect(() => {
-    let mid = localStorage.getItem("ff_room_mid");
-    if (!mid) {
-      mid = `m_${Math.random().toString(36).slice(2, 9)}`;
-      localStorage.setItem("ff_room_mid", mid);
+    if (me?.user?.id) {
+      setMemberId(String(me.user.id));
+      setMemberName(me.user.name || "Learner");
     }
-    setMemberId(me?.user?.id ? String(me.user.id) : mid);
-    setMemberName(me?.user?.name || `Developer_${mid.slice(2, 5)}`);
   }, [me]);
 
-  // Join room once memberId and name are known
   useEffect(() => {
-    if (!roomCode || !memberId || !memberName) return;
+    if (!roomCode || !memberId) return;
 
     const joinRoom = async () => {
       try {
         const res = await api(`/api/room/${roomCode}`, {
           method: "POST",
-          body: JSON.stringify({
-            action: "join",
-            memberId,
-            name: memberName,
-            pfp: me?.user?.pfp || null,
-            task: myTask,
-          }),
+          body: JSON.stringify({ action: "join", task: taskRef.current }),
         });
         setRoom(res);
         setLocalRemaining(res.timer.remainingSec);
@@ -93,21 +87,19 @@ export default function StudyRoomPage() {
 
     joinRoom();
 
-    // Heartbeat every 20s
     const hb = setInterval(() => {
       api(`/api/room/${roomCode}`, {
         method: "POST",
         body: JSON.stringify({
           action: "heartbeat",
-          memberId,
-          task: myTask,
-          status: room?.timer.mode === "break" ? "break" : "focus",
+          task: taskRef.current,
+          status: modeRef.current === "break" ? "break" : "focus",
         }),
       }).catch(() => {});
     }, 20000);
 
     return () => clearInterval(hb);
-  }, [roomCode, memberId, memberName]);
+  }, [roomCode, memberId]);
 
   // Polling room state every 3s
   // shortcut: 3s polling instead of WebSockets to stay within serverless limits and zero cost
@@ -195,7 +187,7 @@ export default function StudyRoomPage() {
     try {
       await api(`/api/room/${roomCode}`, {
         method: "POST",
-        body: JSON.stringify({ action: "react", emoji, from: memberName }),
+        body: JSON.stringify({ action: "react", emoji }),
       });
     } catch {}
   };
@@ -206,7 +198,7 @@ export default function StudyRoomPage() {
     try {
       await api(`/api/room/${roomCode}`, {
         method: "POST",
-        body: JSON.stringify({ action: "heartbeat", memberId, task: myTask }),
+        body: JSON.stringify({ action: "heartbeat", task: myTask }),
       });
       toast("Focus goal updated for your buddy", "success");
     } catch {}
@@ -231,6 +223,7 @@ export default function StudyRoomPage() {
   const timerPaused = room?.timer.status === "paused";
   const isBreak = room?.timer.mode === "break";
   const members = room?.memberList || [];
+  const isHost = !!room?.hostId && room.hostId === memberId;
 
   return (
     <div style={{ maxWidth: 840, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
@@ -340,9 +333,15 @@ export default function StudyRoomPage() {
         </div>
 
         {/* Timer Control Buttons */}
+        {!isHost && room && (
+          <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 12px" }}>
+            Only the room host can start, pause or reset the timer.
+          </p>
+        )}
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: 24 }}>
           {timerRunning ? (
             <button
+              disabled={!isHost}
               onClick={handlePause}
               className="btn btn-lg"
               style={{ padding: "12px 28px", borderRadius: 14, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 8 }}
@@ -351,6 +350,7 @@ export default function StudyRoomPage() {
             </button>
           ) : (
             <button
+              disabled={!isHost}
               onClick={handleStart}
               className="btn btn-lg btn-primary"
               style={{ padding: "12px 32px", borderRadius: 14, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 8 }}
@@ -360,6 +360,7 @@ export default function StudyRoomPage() {
           )}
 
           <button
+            disabled={!isHost}
             onClick={() => handleReset(isBreak ? 300 : 1500, isBreak ? "break" : "work")}
             className="btn"
             style={{ borderRadius: 12, padding: "12px 18px" }}
@@ -372,6 +373,7 @@ export default function StudyRoomPage() {
         {/* Preset Selector */}
         <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
           <button
+            disabled={!isHost}
             onClick={() => handleReset(1500, "work")}
             className={`btn btn-sm ${!isBreak && room?.timer.durationSec === 1500 ? "btn-primary" : ""}`}
             style={{ fontSize: 12, borderRadius: 8 }}
@@ -379,6 +381,7 @@ export default function StudyRoomPage() {
             25m Focus
           </button>
           <button
+            disabled={!isHost}
             onClick={() => handleReset(3000, "work")}
             className={`btn btn-sm ${!isBreak && room?.timer.durationSec === 3000 ? "btn-primary" : ""}`}
             style={{ fontSize: 12, borderRadius: 8 }}
@@ -386,6 +389,7 @@ export default function StudyRoomPage() {
             50m Deep Block
           </button>
           <button
+            disabled={!isHost}
             onClick={() => handleReset(300, "break")}
             className={`btn btn-sm ${isBreak ? "btn-primary" : ""}`}
             style={{ fontSize: 12, borderRadius: 8 }}
@@ -471,7 +475,7 @@ export default function StudyRoomPage() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={m.pfp} alt={m.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
-                      m.name.slice(0, 2).toUpperCase()
+                      m.name.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()
                     )}
                   </div>
 
@@ -479,6 +483,7 @@ export default function StudyRoomPage() {
                     <div style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
                       <span>{m.name}</span>
                       {isMe && <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 800 }}>(You)</span>}
+                      {m.id === room?.hostId && <span style={{ fontSize: 11, color: "#eab308", fontWeight: 800 }}>Host</span>}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--muted)" }}>
                       {m.task ? (

@@ -9,11 +9,12 @@ import { Flame, Clock, Trophy, Target, ArrowRight, ShieldCheck, Code2, BookOpen,
 import { SITE_NAME, CANONICAL_SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const runtime = "edge";
 
 async function getProfileData(rawIdentifier: string) {
   const raw = decodeURIComponent(rawIdentifier || "").trim().toLowerCase();
-  if (!raw) return null;
+  if (!raw || !/^[a-z0-9_]{3,30}$/.test(raw)) return null;
 
   const db = await getDb();
   // DPDP consent check: public profile only renders when the user explicitly opted into a username handle and public_profile=1.
@@ -24,8 +25,15 @@ async function getProfileData(rawIdentifier: string) {
 
   if (!user) return null;
 
-  const [sessions, frozenRows, spentRow, transferRows, dsaDone, webDone] = await Promise.all([
-    db.all("SELECT id, duration_sec, started_at, subject_id, type FROM sessions WHERE user_id = ? ORDER BY started_at ASC", user.id),
+  const cutoff366 = new Date(Date.now() - 366 * 86400000).toISOString();
+  const [recentSessions, lifetimeRow, frozenRows, spentRow, transferRows, dsaDone, webDone] = await Promise.all([
+    db.all(
+      `SELECT se.duration_sec, se.started_at, se.subject_id, se.type, s.name as subject_name, s.color as subject_color
+       FROM sessions se LEFT JOIN subjects s ON s.id = se.subject_id
+       WHERE se.user_id = ? AND se.started_at >= ? ORDER BY se.started_at ASC`,
+      user.id, cutoff366
+    ),
+    db.get("SELECT COALESCE(SUM(duration_sec),0) as total_sec, COUNT(*) as total_sessions FROM sessions WHERE user_id = ?", user.id),
     db.all("SELECT day FROM freeze_days WHERE user_id = ?", user.id),
     db.get("SELECT COALESCE(SUM(cost),0) as c FROM xp_purchases WHERE user_id = ?", user.id),
     db.all("SELECT from_day, to_day, minutes FROM time_transfers WHERE user_id = ?", user.id),
@@ -34,7 +42,7 @@ async function getProfileData(rawIdentifier: string) {
   ]);
 
   const stats = computeStats(
-    (sessions || []) as any[],
+    (recentSessions || []) as any[],
     (frozenRows || []) as any[],
     undefined,
     undefined,
@@ -42,21 +50,25 @@ async function getProfileData(rawIdentifier: string) {
     Number((spentRow as any)?.c || 0),
     (transferRows || []) as any[]
   );
+  const totalSec = Number((lifetimeRow as any)?.total_sec || 0);
+  const totalSessions = Number((lifetimeRow as any)?.total_sessions || 0);
+  const xp = Math.round(totalSec / 60);
+  const level = Math.floor(Math.sqrt(xp / 50)) + 1;
 
   return {
     user: {
       id: user.id,
       name: user.name,
-      username: user.username || `user${user.id}`,
+      username: user.username,
       pfp: user.pfp || null,
       joinedAt: user.created_at,
     },
     stats: {
       streak: stats.streak ?? 0,
-      totalHours: stats.totalHours ?? 0,
-      totalSessions: stats.totalSessions ?? 0,
-      level: stats.level ?? 1,
-      xp: stats.xp ?? 0,
+      totalHours: Math.round((totalSec / 3600) * 10) / 10,
+      totalSessions,
+      level,
+      xp,
       heat: stats.heat || [],
       monthMin: stats.monthMin ?? 0,
       topSubjects: (stats.bySubject || []).slice(0, 5),
@@ -98,7 +110,7 @@ export default async function PublicProfilePage({ params }: { params: { username
   if (!data) notFound();
 
   const { user, stats } = data;
-  const joinDate = user.joinedAt ? new Date(user.joinedAt).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "2024";
+  const joinDate = user.joinedAt ? new Date(user.joinedAt).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "recently";
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--fg)", padding: "24px 16px 80px" }}>

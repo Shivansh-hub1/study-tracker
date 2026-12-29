@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { bustUser } from "@/lib/api-cache";
 import { sanitizeRecurringInput } from "@/lib/expenses";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,9 @@ export async function POST(req: NextRequest) {
 
   if (body?.action === "log") {
     const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json({ error: "Invalid recurring bill id" }, { status: 400 });
+    }
     const bill = await db.get<any>("SELECT * FROM recurring_expenses WHERE id = ? AND user_id = ?", id, user.id);
     if (!bill) return NextResponse.json({ error: "Recurring bill not found" }, { status: 404 });
     const spentAt =
@@ -38,6 +42,7 @@ export async function POST(req: NextRequest) {
       user.id, "expense", bill.title, bill.amount, bill.category, bill.source, "", spentAt, bill.notes || "Recurring bill", now
     );
     await db.run("UPDATE recurring_expenses SET last_logged_at = ? WHERE id = ? AND user_id = ?", spentAt, id, user.id);
+    bustUser(user.id);
     const expense = await db.get("SELECT * FROM expenses WHERE id = ?", info.lastInsertRowid);
     return NextResponse.json({ expense, ok: true }, { status: 201 });
   }

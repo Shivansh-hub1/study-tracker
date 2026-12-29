@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser, bustAuthUser } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
+import { limit, tooMany } from "@/lib/rate-limit";
 import {
   DPDP_NOTICE_VERSION,
   DPDP_PURPOSES,
@@ -133,6 +134,7 @@ export async function PATCH(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await limit(`grievance:${user.id}`, 10, 3600))) return tooMany(3600);
 
   const b = await req.json().catch(() => ({}));
   const { data, error } = sanitizeGrievanceInput(b);

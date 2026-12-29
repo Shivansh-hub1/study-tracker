@@ -19,8 +19,13 @@ export interface DB {
   all<T = any>(sql: string, ...args: any[]): Promise<T[]>;
 }
 
-export const OWNER_EMAIL = "owner@focusflow.app";
-export const OWNER_PASSWORD = "owner1234";
+// Admin account comes strictly from env — never hardcode credentials in source.
+// shortcut: owner is created once at first init; rotate via Admin Panel or SQL if needed.
+function ownerCreds() {
+  const email = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  const password = process.env.OWNER_PASSWORD || "";
+  return email && password.length >= 8 ? { email, password } : null;
+}
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -31,12 +36,14 @@ const SCHEMA = [
     role TEXT NOT NULL DEFAULT 'user',
     pfp TEXT,
     emails_opt_out INTEGER NOT NULL DEFAULT 0,
+    last_weekly_sent_week TEXT,
     username TEXT,
     consent_version TEXT NOT NULL DEFAULT '2025.1',
     consent_given_at TEXT,
     public_profile INTEGER NOT NULL DEFAULT 1,
     nominee_name TEXT NOT NULL DEFAULT '',
     nominee_email TEXT NOT NULL DEFAULT '',
+    token_version INTEGER NOT NULL DEFAULT 0,
     last_active_at TEXT,
     created_at TEXT NOT NULL
   )`,
@@ -259,9 +266,13 @@ const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_dpdp_consent_logs_user ON dpdp_consent_logs(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)`,
 ];
-
-type Stmt = { sql: string; args: any[] };
 
 let ready: Promise<DB> | null = null;
 
@@ -271,7 +282,7 @@ const seededDsa = new Set<string>();
 const seededWeb = new Set<string>();
 
 export function getDb(): Promise<DB> {
-  if (!ready) ready = init();
+  if (!ready) ready = init().catch((err) => { ready = null; throw err; });
   return ready;
 }
 
@@ -286,15 +297,26 @@ const MIGRATIONS = [
   "ALTER TABLE settings ADD COLUMN freeze_week TEXT NOT NULL DEFAULT ''",
 ];
 
+function isBenignSchemaError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || "").toLowerCase();
+  return msg.includes("duplicate column") || msg.includes("already exists");
+}
+
+async function execAlter(db: DB, sql: string) {
+  try {
+    await db.run(sql);
+  } catch (err) {
+    if (!isBenignSchemaError(err)) throw err;
+  }
+}
+
 async function runMigrations(db: DB, v: number) {
-  if (v >= 14) return;
+  if (v >= 15) return;
   if (v < 1) {
-    for (const sql of MIGRATIONS) {
-      try { await db.run(sql); } catch {}
-    }
+    for (const sql of MIGRATIONS) await execAlter(db, sql);
   }
   if (v < 2) {
-    try { await db.run("ALTER TABLE users ADD COLUMN pfp TEXT"); } catch {}
+    await execAlter(db, "ALTER TABLE users ADD COLUMN pfp TEXT");
   }
   if (v < 3) {
     await db.run(`CREATE TABLE IF NOT EXISTS time_transfers (
@@ -438,9 +460,29 @@ async function runMigrations(db: DB, v: number) {
     } catch {}
   }
   if (v < 14) {
-    try { await db.run("ALTER TABLE subjects ADD COLUMN icon TEXT NOT NULL DEFAULT ''"); } catch {}
+    await execAlter(db, "ALTER TABLE subjects ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '14')");
+  if (v < 15) {
+    await execAlter(db, "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
+    await execAlter(db, "ALTER TABLE users ADD COLUMN last_weekly_sent_week TEXT");
+    await db.run(`CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      expires_at TEXT NOT NULL
+    )`);
+    await db.run("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)");
+    try {
+      await db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_time_transfers_unique ON time_transfers(user_id, from_day)");
+    } catch (err) {
+      console.warn("[db] Could not create unique time_transfers index:", err);
+    }
+    try {
+      await db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users(LOWER(username)) WHERE username IS NOT NULL AND username != ''");
+    } catch (err) {
+      console.warn("[db] Could not create unique username index:", err);
+    }
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '15')");
 }
 
 async function migrateIfNeeded(db: DB) {
@@ -494,38 +536,30 @@ async function initTurso(): Promise<DB> {
   const client = createClient({
     url: process.env.TURSO_DATABASE_URL!,
     authToken: process.env.TURSO_AUTH_TOKEN,
+    // Prevent Next.js 14 from caching Turso POST /v2/pipeline SQL responses in fetch-cache.
+    fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+      globalThis.fetch(input, { ...init, cache: "no-store" }),
   });
   await client.batch(SCHEMA.map((sql) => ({ sql, args: [] })), "write");
   const db = wrapTurso(client);
-  const batchExec = async (stmts: Stmt[]) => {
-    for (let i = 0; i < stmts.length; i += 120) {
-      await client.batch(stmts.slice(i, i + 120) as any, "write");
-    }
-  };
-  // ONE read batch (user count + schema version + owner check) instead of ~10 sequential trips.
-  let snap: { users: number; v: string | null; owner: boolean } | null = null;
+  let snap: { v: string | null; owner: boolean } | null = null;
   try {
     const rs = await client.batch([
-      { sql: "SELECT COUNT(*) as c FROM users", args: [] },
       { sql: "SELECT value FROM _meta WHERE key = 'schema_v'", args: [] },
-      { sql: "SELECT id FROM users WHERE email = ? OR role = 'admin' LIMIT 1", args: [OWNER_EMAIL] },
+      { sql: "SELECT id FROM users WHERE role = 'admin' LIMIT 1", args: [] },
     ], "read");
     snap = {
-      users: Number(cell(rs[0], "c") ?? 0),
-      v: (cell(rs[1], "value") as string) ?? null,
-      owner: (rs[2]?.rows?.length ?? 0) > 0,
+      v: (cell(rs[0], "value") as string) ?? null,
+      owner: (rs[1]?.rows?.length ?? 0) > 0,
     };
   } catch {
     snap = null;
   }
   if (!snap) {
-    // Fallback: same checks, sequential (slower but always works).
-    const cu = await db.get<{ c: number }>("SELECT COUNT(*) as c FROM users");
     const m = await db.get<{ value: string }>("SELECT value FROM _meta WHERE key = 'schema_v'");
-    const o = await db.get("SELECT id FROM users WHERE email = ? OR role = 'admin' LIMIT 1", OWNER_EMAIL);
-    snap = { users: Number(cu?.c ?? 0), v: m?.value ?? null, owner: !!o };
+    const o = await db.get("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
+    snap = { v: m?.value ?? null, owner: !!o };
   }
-  if (snap.users === 0) await seedIfEmpty(db, batchExec, true);
   await runMigrations(db, parseInt(snap.v || "0", 10));
   if (!snap.owner) await createOwner(db);
   return db;
@@ -542,12 +576,13 @@ async function initLocal(): Promise<DB> {
     const Database = (await import("better-sqlite3")).default;
     const raw = new Database(dbPath);
     raw.pragma("journal_mode = WAL");
+    raw.pragma("busy_timeout = 5000");
     raw.pragma("synchronous = NORMAL");
     raw.pragma("cache_size = -64000");
     raw.pragma("temp_store = MEMORY");
     raw.pragma("mmap_size = 268435456");
     for (const s of SCHEMA) raw.exec(s);
-    const db: DB = {
+    return {
       async run(sql, ...args) {
         const info = raw.prepare(sql).run(...args);
         return { lastInsertRowid: Number(info.lastInsertRowid), changes: info.changes };
@@ -559,24 +594,12 @@ async function initLocal(): Promise<DB> {
         return raw.prepare(sql).all(...args) as any;
       },
     };
-    await seedIfEmpty(db, async (stmts) => {
-      raw.transaction(() => {
-        for (const s of stmts) raw.prepare(s.sql).run(...s.args);
-      })();
-    });
-    return db;
   } catch {
     // Fallback: @libsql/client file driver (works on Node 24+ without C++ build tools)
     const { createClient } = await import("@libsql/client");
     const client = createClient({ url: `file:${dbPath.replace(/\\/g, "/")}` });
     for (const s of SCHEMA) await client.execute(s);
-    const db = wrapTurso(client);
-    await seedIfEmpty(db, async (stmts) => {
-      for (let i = 0; i < stmts.length; i += 120) {
-        await client.batch(stmts.slice(i, i + 120) as any, "write");
-      }
-    });
-    return db;
+    return wrapTurso(client);
   }
 }
 
@@ -632,24 +655,35 @@ export async function ensureWebTopics(db: DB, userId: number) {
   seededWeb.add(cacheKey);
 }
 
-/** Guarantee an owner/admin account always exists. */
+/** Guarantee an owner/admin account when configured via env. */
 async function ensureOwner(db: DB) {
-  const existing = await db.get("SELECT id FROM users WHERE email = ? OR role = 'admin' LIMIT 1", OWNER_EMAIL);
+  const existing = await db.get("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
   if (existing) return;
   await createOwner(db);
 }
 
 async function createOwner(db: DB) {
+  const creds = ownerCreds();
+  if (!creds) {
+    if (process.env.NODE_ENV === "production") {
+      console.warn("[db] No admin account. Set OWNER_EMAIL and OWNER_PASSWORD (8+ chars) to create one.");
+    }
+    return;
+  }
+  // INSERT OR IGNORE avoids UNIQUE 500s when parallel Edge route bundles cold-start together.
   const info = await db.run(
-    "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,?,?)",
+    "INSERT OR IGNORE INTO users (name, email, password_hash, role, created_at) VALUES (?,?,?,?,?)",
     "Owner",
-    OWNER_EMAIL,
-    bcrypt.hashSync(OWNER_PASSWORD, 10),
+    creds.email,
+    // hashSync: bcryptjs async calls setImmediate, which crashes the Edge runtime.
+    bcrypt.hashSync(creds.password, 10),
     "admin",
     new Date().toISOString()
   );
-  await ensureSettings(db, info.lastInsertRowid);
-  console.log(`[db] Owner account created: ${OWNER_EMAIL}`);
+  if (info.changes === 1) {
+    await ensureSettings(db, info.lastInsertRowid);
+    console.log(`[db] Owner account created: ${creds.email}`);
+  }
 }
 
 /** Delete a user and ALL their personal data (DPDP Rule 8 / admin cascade). */
@@ -658,188 +692,14 @@ export async function deleteUserCascade(db: DB, userId: number) {
     "sessions", "subjects", "goals", "timetables", "settings", "sprint_tasks",
     "dsa_progress", "web_progress", "freeze_days", "planner_blocks", "habits",
     "habit_logs", "time_transfers", "xp_purchases", "password_resets",
-    "push_subscriptions", "expenses", "recurring_expenses", "notification_reads",
-    "dpdp_grievances", "dpdp_consent_logs",
+    "push_subscriptions", "auth_sessions", "expenses", "recurring_expenses",
+    "notification_reads", "dpdp_grievances", "dpdp_consent_logs",
   ]) {
     try { await db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId); } catch {}
   }
   try { await db.run("DELETE FROM app_notifications WHERE target_user_id = ?", userId); } catch {}
   await db.run("DELETE FROM users WHERE id = ?", userId);
   seededSettings.delete(userId);
-}
-
-/* ------------------------------ DEMO SEED ------------------------------ */
-
-const DEMO_SUBJECTS: Array<{ name: string; color: string; target: number }> = [
-  { name: "Mathematics", color: "#6366f1", target: 420 },
-  { name: "Physics", color: "#0ea5e9", target: 360 },
-  { name: "Chemistry", color: "#10b981", target: 300 },
-  { name: "Biology", color: "#f59e0b", target: 240 },
-  { name: "Computer Science", color: "#ec4899", target: 480 },
-  { name: "English", color: "#8b5cf6", target: 180 },
-];
-
-const FAKE_USERS = [
-  { name: "Priya Patel", email: "priya@example.com", subjects: [["Biology", "#10b981"], ["Chemistry", "#f59e0b"]] },
-  { name: "Rahul Verma", email: "rahul@example.com", subjects: [["Mathematics", "#6366f1"], ["Physics", "#0ea5e9"], ["Computer Science", "#ec4899"]] },
-  { name: "Sneha Iyer", email: "sneha@example.com", subjects: [["English", "#8b5cf6"], ["History", "#ef4444"]] },
-] as const;
-
-const NOTES = [
-  "Chapter revision + practice problems",
-  "Watched lecture, took notes",
-  "Solved previous year questions",
-  "Flashcard review",
-  "Deep work — problem set",
-  "Group study / discussion",
-  "Mock test section",
-  "Summary notes + recall",
-  "",
-  "",
-];
-
-function mulberry(seed: number) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function toHM(mins: number) {
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-function sessionStmts(
-  stmts: Stmt[], rand: () => number, now: Date, userId: number, subjectIds: number[],
-  opts: { days: number; chanceDay: (dow: number) => number; maxPerDay: number; todaySessions?: number }
-) {
-  for (let d = opts.days; d >= 0; d--) {
-    const day = new Date(now);
-    day.setDate(now.getDate() - d);
-    const dow = day.getDay();
-    let chance = opts.chanceDay(dow);
-    if (d === 23 || d === 41) chance = 0;
-    if (d <= 6) chance = 1;
-    if (rand() > chance) continue;
-
-    const nSessions = d === 0 ? (opts.todaySessions ?? 2) : 1 + Math.floor(rand() * opts.maxPerDay);
-    for (let i = 0; i < nSessions; i++) {
-      const si = Math.floor(rand() * subjectIds.length);
-      const durMin = [25, 25, 30, 45, 50, 60, 90][Math.floor(rand() * 7)];
-      const startHour = d === 0
-        ? Math.max(6, new Date(now.getTime() - (i + 1) * 3.2 * 3600000).getHours())
-        : 7 + Math.floor(rand() * 13);
-      const start = new Date(day);
-      start.setHours(startHour, Math.floor(rand() * 60), 0, 0);
-      if (start > now) continue;
-      const end = new Date(start.getTime() + durMin * 60000);
-      if (end > now) end.setTime(now.getTime());
-      const type = rand() < 0.5 ? "pomodoro" : rand() < 0.7 ? "timer" : rand() < 0.9 ? "stopwatch" : "manual";
-      stmts.push({
-        sql: "INSERT INTO sessions (user_id, subject_id, type, started_at, ended_at, duration_sec, notes, created_at) VALUES (?,?,?,?,?,?,?,?)",
-        args: [userId, subjectIds[si], type, start.toISOString(), end.toISOString(),
-          Math.round((end.getTime() - start.getTime()) / 1000), NOTES[Math.floor(rand() * NOTES.length)], end.toISOString()],
-      });
-    }
-  }
-}
-
-async function seedIfEmpty(db: DB, exec: (stmts: Stmt[]) => Promise<void>, assumeEmpty = false) {
-  if (!assumeEmpty) {
-    const count = await db.get<{ c: number }>("SELECT COUNT(*) as c FROM users");
-    if ((count?.c ?? 0) > 0) return;
-  }
-
-  const rand = mulberry(42);
-  const now = new Date();
-  const stmts: Stmt[] = [];
-  const maxU = (await db.get<{ m: number }>("SELECT COALESCE(MAX(id),0) as m FROM users"))?.m ?? 0;
-  const maxS = (await db.get<{ m: number }>("SELECT COALESCE(MAX(id),0) as m FROM subjects"))?.m ?? 0;
-  const demoId = maxU + 1;
-
-  // Rich demo user
-  stmts.push({
-    sql: "INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?,?,?,?,?,?)",
-    args: [demoId, "Alex Sharma", "demo@study.app", bcrypt.hashSync("demo1234", 10), "user", now.toISOString()],
-  });
-  stmts.push({ sql: `INSERT OR IGNORE INTO settings (user_id) VALUES (?)`, args: [demoId] });
-
-  const subjectIds: number[] = [];
-  DEMO_SUBJECTS.forEach((s, i) => {
-    subjectIds.push(maxS + i + 1);
-    stmts.push({
-      sql: "INSERT INTO subjects (id, user_id, name, color, target_minutes, created_at) VALUES (?,?,?,?,?,?)",
-      args: [maxS + i + 1, demoId, s.name, s.color, s.target, now.toISOString()],
-    });
-  });
-
-  sessionStmts(stmts, rand, now, demoId, subjectIds, {
-    days: 75,
-    chanceDay: (dow) => (dow === 0 || dow === 6 ? 0.62 : 0.9),
-    maxPerDay: 4,
-    todaySessions: 2,
-  });
-
-  for (const g of [
-    ["Study 4 hours every day", "daily_minutes", 240],
-    ["30 hours this week", "weekly_minutes", 1800],
-    ["100 focused sessions this week", "weekly_sessions", 100],
-    ["120 hours this month", "monthly_minutes", 7200],
-  ]) {
-    stmts.push({ sql: "INSERT INTO goals (user_id, title, kind, target, created_at) VALUES (?,?,?,?,?)", args: [demoId, g[0], g[1], g[2], now.toISOString()] });
-  }
-
-  // Demo timetable
-  const cfg = { days: [1, 2, 3, 4, 5, 6], startHour: 8, endHour: 20, sessionMin: 50, breakMin: 10 };
-  const slots: any[] = [];
-  const perDay: Record<number, number[]> = { 1: [0, 4, 1], 2: [2, 0, 3], 3: [4, 1, 2], 4: [0, 3, 4], 5: [1, 2, 0], 6: [4, 3] };
-  for (const day of cfg.days) {
-    const idxs = perDay[day] || [0, 1, 2];
-    let t = cfg.startHour * 60;
-    for (const si of idxs) {
-      slots.push({ day, start: toHM(t), end: toHM(t + cfg.sessionMin), type: "study", subjectId: subjectIds[si] });
-      t += cfg.sessionMin + cfg.breakMin;
-    }
-  }
-  stmts.push({
-    sql: "INSERT INTO timetables (user_id, name, config, slots, created_at) VALUES (?,?,?,?,?)",
-    args: [demoId, "Exam week plan", JSON.stringify(cfg), JSON.stringify(slots), now.toISOString()],
-  });
-
-  // A few extra users so the admin panel feels alive
-  FAKE_USERS.forEach((fu, idx) => {
-    const uid = demoId + idx + 1;
-    stmts.push({
-      sql: "INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?,?,?,?,?,?)",
-      args: [uid, fu.name, fu.email, bcrypt.hashSync("demo1234", 10), "user",
-        new Date(now.getTime() - (idx + 2) * 7 * 86400000).toISOString()],
-    });
-    stmts.push({ sql: `INSERT OR IGNORE INTO settings (user_id) VALUES (?)`, args: [uid] });
-    const sids: number[] = [];
-    fu.subjects.forEach(([sname, scolor], j) => {
-      const sid = maxS + DEMO_SUBJECTS.length + idx * 3 + j + 1;
-      sids.push(sid);
-      stmts.push({
-        sql: "INSERT INTO subjects (id, user_id, name, color, target_minutes, created_at) VALUES (?,?,?,?,?,?)",
-        args: [sid, uid, sname, scolor, 240, now.toISOString()],
-      });
-    });
-    sessionStmts(stmts, rand, now, uid, sids, {
-      days: 30 - idx * 7,
-      chanceDay: (dow) => (dow === 0 || dow === 6 ? 0.35 : 0.65),
-      maxPerDay: 2,
-      todaySessions: idx === 0 ? 1 : 0,
-    });
-  });
-
-  await exec(stmts);
-  console.log("[db] Seeded demo + sample users");
 }
 
 const featureCache = new Map<string, { at: number; val: boolean }>();

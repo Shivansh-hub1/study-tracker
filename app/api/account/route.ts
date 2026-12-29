@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb, deleteUserCascade } from "@/lib/db";
-import { getSessionUser, bustAuthUser, clearAuthCookie } from "@/lib/auth";
+import { getSessionUser, bustAuthUser, clearAuthCookie, revokeAllSessions, signToken, setAuthCookie } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
+import { limit, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -43,39 +44,60 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  // Profile picture — data URI, already resized client-side to a small square
+  // Profile picture — strict raster base64 data URI (no SVG)
   if (body.pfp !== undefined) {
     if (body.pfp === null || body.pfp === "") {
       updates.push("pfp = NULL");
     } else {
       const pfp = String(body.pfp);
-      if (!pfp.startsWith("data:image/") || pfp.length > 400000) {
-        return NextResponse.json({ error: "Invalid or too-large picture" }, { status: 400 });
+      if (!/^data:image\/(jpeg|png|webp);base64,/.test(pfp) || pfp.length > 400000) {
+        return NextResponse.json({ error: "Invalid or too-large picture (JPEG, PNG, or WebP only)" }, { status: 400 });
       }
       updates.push("pfp = ?");
       vals.push(pfp);
     }
   }
 
-  // Password change — old password is always required
+  // Password change — old password is always required and rate-limited
+  let nextToken: string | null = null;
   if (body.newPassword) {
-    const row = (await db.get("SELECT password_hash FROM users WHERE id = ?", user.id)) as any;
-    if (!body.oldPassword || !bcrypt.compareSync(String(body.oldPassword), row?.password_hash || "")) {
+    if (!(await limit(`acct-pw:${user.id}`, 10, 900))) return tooMany(900);
+    const oldPw = String(body.oldPassword || "");
+    const newPw = String(body.newPassword);
+    if (!oldPw || oldPw.length > 128) {
       return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
     }
-    if (String(body.newPassword).length < 6) {
-      return NextResponse.json({ error: "New password must be at least 6 characters" }, { status: 400 });
+    const row = (await db.get("SELECT password_hash FROM users WHERE id = ?", user.id)) as any;
+    // compareSync/hashSync: bcryptjs async calls setImmediate, unsupported in Edge runtime.
+    if (!bcrypt.compareSync(oldPw, row?.password_hash || "")) {
+      return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
+    }
+    if (newPw.length < 6 || newPw.length > 128) {
+      return NextResponse.json({ error: "New password must be 6–128 characters" }, { status: 400 });
     }
     updates.push("password_hash = ?");
-    vals.push(bcrypt.hashSync(String(body.newPassword), 10));
+    vals.push(bcrypt.hashSync(newPw, 10));
+    updates.push("token_version = token_version + 1");
   }
 
   if (!updates.length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
 
   vals.push(user.id);
-  await db.run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...vals);
+  try {
+    await db.run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...vals);
+  } catch (e: any) {
+    if (/unique/i.test(String(e?.message || ""))) {
+      return NextResponse.json({ error: "That username is already taken" }, { status: 409 });
+    }
+    throw e;
+  }
   bustAuthUser(user.id);
-  return NextResponse.json({ ok: true });
+  if (body.newPassword) {
+    await revokeAllSessions(db, user.id);
+    nextToken = await signToken(user.id);
+    setAuthCookie(nextToken);
+  }
+  return NextResponse.json(nextToken ? { ok: true, token: nextToken } : { ok: true });
 }
 
 // Self-service Right to Erasure (DPDP Act 2023 Sec. 12 / Rules 2025 Rule 8)

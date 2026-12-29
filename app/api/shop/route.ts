@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, ensureSettings } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { cacheGet, cacheSet, bustUser } from "@/lib/api-cache";
-import { computeStats } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -61,19 +60,15 @@ const SHOP_ITEMS = [
 ];
 
 async function wallet(db: any, userId: number) {
-  const [sessions, frozenRows, revD, revW] = await Promise.all([
-    db.all(
-      `SELECT se.subject_id, se.type, se.started_at, se.duration_sec, s.name as subject_name, s.color as subject_color
-       FROM sessions se LEFT JOIN subjects s ON s.id = se.subject_id WHERE se.user_id = ? ORDER BY se.started_at ASC`,
-      userId
-    ),
-    db.all("SELECT day FROM freeze_days WHERE user_id = ?", userId),
+  const [secRow, revD, revW, spentRow] = await Promise.all([
+    db.get("SELECT COALESCE(SUM(duration_sec),0) as s FROM sessions WHERE user_id = ?", userId),
     db.get("SELECT COUNT(*) as c FROM dsa_progress WHERE user_id = ? AND revised_at IS NOT NULL", userId),
     db.get("SELECT COUNT(*) as c FROM web_progress WHERE user_id = ? AND revised_at IS NOT NULL", userId),
+    db.get("SELECT COALESCE(SUM(cost),0) as c FROM xp_purchases WHERE user_id = ?", userId),
   ]);
-  const spentRow = (await db.get("SELECT COALESCE(SUM(cost),0) as c FROM xp_purchases WHERE user_id = ?", userId)) as any;
-  const stats = computeStats(sessions as any[], frozenRows as any[], revD, revW, 0, Number(spentRow?.c || 0));
-  return { earned: stats.xp, spent: Number(spentRow?.c || 0), available: stats.xp - Number(spentRow?.c || 0) };
+  const earned = Math.round(Number(secRow?.s || 0) / 60) + (Number(revD?.c || 0) + Number(revW?.c || 0)) * 5;
+  const spent = Number(spentRow?.c || 0);
+  return { earned, spent, available: Math.max(0, earned - spent) };
 }
 
 export async function GET() {
@@ -114,64 +109,42 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "You already own this" }, { status: 400 });
   }
 
+  let reservedFreezeCap = 0;
   if (def.key === "freeze1") {
     const deep = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'deep_freeze'", user.id)) as any;
     const cryo = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'cryo'", user.id)) as any;
-    const cap = cryo ? 7 : deep ? 5 : 3;
-    const s = (await db.get("SELECT freeze_stock FROM settings WHERE user_id = ?", user.id)) as any;
-    if (Number(s?.freeze_stock ?? 0) >= cap) {
-      return NextResponse.json({ error: `Freeze stock is full (${cap}/${cap})` }, { status: 400 });
+    reservedFreezeCap = cryo ? 7 : deep ? 5 : 3;
+    const reserve = await db.run(
+      "UPDATE settings SET freeze_stock = freeze_stock + 1 WHERE user_id = ? AND freeze_stock < ?",
+      user.id, reservedFreezeCap
+    );
+    if (reserve.changes !== 1) {
+      return NextResponse.json({ error: `Freeze stock is full (${reservedFreezeCap}/${reservedFreezeCap})` }, { status: 400 });
     }
   }
 
   const w = await wallet(db, user.id);
-  if (w.available < def.cost) {
-    return NextResponse.json({ error: `Not enough XP — you need ${def.cost - w.available} more` }, { status: 400 });
-  }
-
-  const ins = await db.run(
-    "INSERT INTO xp_purchases (user_id, item, cost, created_at) VALUES (?,?,?,?)",
-    user.id, def.key, def.cost, new Date().toISOString()
+  const insert = await db.run(
+    `INSERT INTO xp_purchases (user_id, item, cost, created_at)
+     SELECT ?, ?, ?, ?
+     WHERE (? - COALESCE((SELECT SUM(cost) FROM xp_purchases WHERE user_id = ?), 0)) >= ?
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM xp_purchases WHERE user_id = ? AND item = ?))`,
+    user.id, def.key, def.cost, new Date().toISOString(),
+    w.earned, user.id, def.cost,
+    def.repeatable ? 1 : 0, user.id, def.key
   );
-  const insertedId = ins.lastInsertRowid;
 
-  // Guard against concurrent double-spend or duplicate non-repeatable buy using deterministic row-order ownership
-  if (!def.repeatable) {
-    const first = (await db.get(
-      "SELECT MIN(id) as minId, COUNT(*) as c FROM xp_purchases WHERE user_id = ? AND item = ?",
-      user.id, def.key
-    )) as any;
-    if (Number(first?.c || 0) > 1 && Number(first?.minId || 0) !== Number(insertedId)) {
-      await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
-      return NextResponse.json({ error: "You already own this" }, { status: 409 });
+  if (insert.changes !== 1) {
+    if (reservedFreezeCap > 0) {
+      await db.run("UPDATE settings SET freeze_stock = MAX(0, freeze_stock - 1) WHERE user_id = ?", user.id);
     }
-  }
-
-  const wNow = await wallet(db, user.id);
-  const upToMe = (await db.get(
-    "SELECT COALESCE(SUM(cost),0) as c FROM xp_purchases WHERE user_id = ? AND id <= ?",
-    user.id, insertedId
-  )) as any;
-  if (Number(upToMe?.c || 0) > wNow.earned) {
-    await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
-    return NextResponse.json({ error: "Not enough XP for this purchase" }, { status: 409 });
-  }
-  const after = await wallet(db, user.id);
-
-  if (def.key === "freeze1") {
-    const deep = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'deep_freeze'", user.id)) as any;
-    const cryo = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'cryo'", user.id)) as any;
-    const cap = cryo ? 7 : deep ? 5 : 3;
-    const inc = await db.run(
-      "UPDATE settings SET freeze_stock = freeze_stock + 1 WHERE user_id = ? AND freeze_stock < ?",
-      user.id, cap
-    );
-    if (!inc.changes) {
-      await db.run("DELETE FROM xp_purchases WHERE id = ?", insertedId);
-      return NextResponse.json({ error: `Freeze stock is full (${cap}/${cap})` }, { status: 409 });
-    }
+    const nowOwned = !def.repeatable && (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = ?", user.id, def.key));
+    if (nowOwned) return NextResponse.json({ error: "You already own this" }, { status: 409 });
+    const afterFail = await wallet(db, user.id);
+    return NextResponse.json({ error: `Not enough XP — you need ${Math.max(1, def.cost - afterFail.available)} more` }, { status: 400 });
   }
 
   bustUser(user.id);
+  const after = await wallet(db, user.id);
   return NextResponse.json({ ok: true, xpAvailable: after.available, item: def.key });
 }

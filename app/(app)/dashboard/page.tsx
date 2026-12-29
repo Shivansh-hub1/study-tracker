@@ -207,14 +207,14 @@ export default function DashboardPage() {
     <div className="grid" style={{ gap: 20 }}>
       {/* Level + freeze + share */}
       {stats && (
-        <div className="card" style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+        <div className="card" style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", overflow: "hidden" }}>
           <ProgressRing size={74} stroke={8} pct={(stats.xpInto ?? 0) / Math.max(1, stats.xpNeed ?? 1)} color="var(--accent)" label={`Lv ${stats.level ?? 1}`} />
-          <div style={{ flex: 1, minWidth: 180 }}>
+          <div style={{ flex: "1 1 160px", minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: 16 }}>Level {stats.level ?? 1}</div>
             <div style={{ fontSize: 13, color: "var(--muted)" }}>{stats.xp ?? 0} XP total · {(stats.xpNeed ?? 0) - (stats.xpInto ?? 0)} XP to level {(stats.level ?? 1) + 1}</div>
             <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 4, display: "flex", alignItems: "center", gap: 5 }}><Snowflake size={13} style={{ color: "var(--accent)" }} /> {stock} freeze{stock === 1 ? "" : "s"} left{frozenToday ? " · today frozen" : atRisk ? " · streak at risk!" : ""}</div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginLeft: "auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {atRisk && stock > 0 && (
               <button className="btn" onClick={useFreeze}><Snowflake size={15} /> Freeze streak</button>
             )}

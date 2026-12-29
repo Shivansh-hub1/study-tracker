@@ -511,7 +511,7 @@ export default function AdminPage() {
             <div style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 6 }}>
               Preview · subject: <b style={{ color: "var(--text)" }}>{mPreview.subject}</b>
             </div>
-            <iframe title="email preview" srcDoc={mPreview.html} style={{ width: "100%", height: 380, border: "1px solid var(--border)", borderRadius: 10, background: "#f1f5f9" }} />
+            <iframe title="email preview" sandbox="" srcDoc={mPreview.html} style={{ width: "100%", height: 380, border: "1px solid var(--border)", borderRadius: 10, background: "#f1f5f9" }} />
           </div>
         )}
         <div className="modal-actions">

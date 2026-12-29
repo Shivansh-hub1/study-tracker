@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getGoogleConfig, getGoogleRedirectUri, verifyGoogleIdToken, findOrCreateGoogleUser } from "@/lib/google-auth";
+import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -45,6 +46,19 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!(await limit(`google-onetap:${clientIp(req)}`, 20, 900))) return tooMany(900);
+  const origin = req.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const reqHost = (req.headers.get("host") || "").toLowerCase();
+      if (originHost && reqHost && originHost !== reqHost) {
+        return NextResponse.json({ error: "Cross-origin request rejected" }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+    }
+  }
   const body = await req.json().catch(() => ({}));
   const credential = String(body.credential || "").trim();
 
@@ -58,5 +72,5 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await findOrCreateGoogleUser(profile);
-  return NextResponse.json({ ok: true, isNew: result.isNew });
+  return NextResponse.json({ ok: true, isNew: result.isNew, token: result.token });
 }

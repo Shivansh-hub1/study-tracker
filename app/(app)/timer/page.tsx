@@ -12,6 +12,7 @@ import { computeTimerSplit } from "@/lib/timer-session";
 import { resolveSubjectForSlot } from "@/lib/timetable";
 import { fmtClock } from "@/lib/utils";
 import { usePrefs, useToast } from "@/components/Providers";
+import { useIsGuest } from "@/components/AppShell";
 import { soundEngine } from "@/lib/sounds";
 import { burstConfetti } from "@/lib/confetti";
 
@@ -44,12 +45,13 @@ const DEFAULT_P: Persisted = {
 
 export default function TimersPage() {
   const { toast } = useToast();
+  const isGuest = useIsGuest();
   const { tabTimer, zenFocus } = usePrefs();
-  const { data: subjectsData } = useFetch("/api/subjects");
-  const { data: settingsData } = useFetch("/api/settings");
-  const { data: dsaData, reload: reloadDsa, setData: setDsaData } = useFetch("/api/dsa");
-  const { data: webData, reload: reloadWeb, setData: setWebData } = useFetch("/api/webdev");
-  const { data: shopData } = useFetch("/api/shop");
+  const { data: subjectsData } = useFetch(isGuest ? null : "/api/subjects");
+  const { data: settingsData } = useFetch(isGuest ? null : "/api/settings");
+  const { data: dsaData, reload: reloadDsa, setData: setDsaData } = useFetch(isGuest ? null : "/api/dsa");
+  const { data: webData, reload: reloadWeb, setData: setWebData } = useFetch(isGuest ? null : "/api/webdev");
+  const { data: shopData } = useFetch(isGuest ? null : "/api/shop");
   const subjects = subjectsData?.subjects || [];
   const settings = settingsData?.settings;
 

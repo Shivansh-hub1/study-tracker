@@ -203,7 +203,7 @@ p { margin: 0; }
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); flex-wrap: wrap;
 }
 .topbar h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.025em; flex: 1; min-width: 120px; color: var(--text); line-height: 1.25; }
-.topbar .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; display: inline-flex; align-items: center; gap: 6px; }
+.topbar .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 4px; }
 
 /* ============ COMPONENTS ============ */
 .card {
@@ -252,7 +252,8 @@ p { margin: 0; }
 }
 .badge-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
-.grid { display: grid; gap: 16px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.grid > * { min-width: 0; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -2211,6 +2212,10 @@ html[data-nav="floating"] .date-group-header { top: 76px; }
   gap: 6px;
   border-block-end: 1px solid var(--border);
   padding-bottom: 2px;
+}
+@media (max-width: 520px) {
+  .settings-tabs { flex-wrap: wrap; overflow-x: visible; }
+  .settings-tab { padding: 8px 10px; font-size: 12.5px; }
 }
 .settings-tabs::-webkit-scrollbar { display: none; }
 .settings-tab {

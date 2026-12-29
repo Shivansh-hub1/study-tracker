@@ -120,7 +120,9 @@ export default function AchievementPopup() {
       setShow(true);
       beep(3);
       // haptic
-      try { (navigator as any).vibrate?.([100, 50, 100]); } catch {}
+      if ((navigator as any).userActivation?.hasBeenActive) {
+        try { (navigator as any).vibrate?.([100, 50, 100]); } catch {}
+      }
     }
   }, [queue, show, current]);
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb, deleteUserCascade } from "@/lib/db";
-import { getAdminUser, bustAuthUser } from "@/lib/auth";
+import { getAdminUser, bustAuthUser, revokeAllSessions } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +37,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!admin) return NextResponse.json({ error: "Admins only" }, { status: 403 });
   const db = await getDb();
   const id = Number(params.id);
+  if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Invalid user id" }, { status: 400 });
   const target = (await db.get("SELECT id, role FROM users WHERE id = ?", id)) as any;
   if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -44,28 +45,42 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (role && role !== "admin" && role !== "user") {
     return NextResponse.json({ error: "Role must be 'user' or 'admin'" }, { status: 400 });
   }
+  // Never let an admin lock themselves out
+  if (id === admin.id && role === "user") {
+    return NextResponse.json({ error: "You can't remove your own admin role" }, { status: 400 });
+  }
+  let shouldRevoke = false;
   if (emailsOptOut !== undefined) {
     await db.run("UPDATE users SET emails_opt_out = ? WHERE id = ?", emailsOptOut ? 1 : 0, id);
   }
   if (email !== undefined) {
     const em = String(email).toLowerCase().trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+    if (em.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
       return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
     }
     const dupe = await db.get("SELECT id FROM users WHERE email = ? AND id != ?", em, id);
     if (dupe) return NextResponse.json({ error: "Another account already uses this email" }, { status: 409 });
-    await db.run("UPDATE users SET email = ? WHERE id = ?", em, id);
+    await db.run("UPDATE users SET email = ?, token_version = token_version + 1 WHERE id = ?", em, id);
+    shouldRevoke = true;
   }
-  // Never let an admin lock themselves out
-  if (id === admin.id && role === "user") {
-    return NextResponse.json({ error: "You can't remove your own admin role" }, { status: 400 });
+  if (name !== undefined && String(name).trim()) {
+    const cleanName = String(name).trim();
+    if (cleanName.length > 60) return NextResponse.json({ error: "Name must be 1–60 characters" }, { status: 400 });
+    await db.run("UPDATE users SET name = ? WHERE id = ?", cleanName, id);
   }
-  if (name?.trim()) await db.run("UPDATE users SET name = ? WHERE id = ?", String(name).trim(), id);
   if (role) await db.run("UPDATE users SET role = ? WHERE id = ?", role, id);
   if (password) {
-    if (String(password).length < 6) return NextResponse.json({ error: "Password must be at least 6 characters" }, { status: 400 });
-    await db.run("UPDATE users SET password_hash = ? WHERE id = ?", bcrypt.hashSync(String(password), 10), id);
+    const pw = String(password);
+    if (pw.length < 6 || pw.length > 128) return NextResponse.json({ error: "Password must be 6–128 characters" }, { status: 400 });
+    await db.run(
+      "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+      // hashSync: bcryptjs async calls setImmediate, which crashes the Edge runtime.
+      bcrypt.hashSync(pw, 10),
+      id
+    );
+    shouldRevoke = true;
   }
+  if (shouldRevoke) await revokeAllSessions(db, id);
   const updated = await db.get("SELECT id, name, email, role, emails_opt_out, created_at, last_active_at FROM users WHERE id = ?", id);
   bustUser(id);
   bustAuthUser(id);

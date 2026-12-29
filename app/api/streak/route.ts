@@ -26,8 +26,14 @@ async function weekGrant(db: DB, userId: number, week: string, s: any) {
   let stock = Number(s?.freeze_stock ?? 1);
   if ((s?.freeze_week || "") !== week) {
     const cap = await getFreezeCap(db, userId);
-    stock = stock < cap ? stock + 1 : stock;
-    await db.run("UPDATE settings SET freeze_stock = ?, freeze_week = ? WHERE user_id = ?", stock, week, userId);
+    const next = stock < cap ? stock + 1 : stock;
+    const upd = await db.run(
+      "UPDATE settings SET freeze_stock = ?, freeze_week = ? WHERE user_id = ? AND COALESCE(freeze_week, '') != ?",
+      next, week, userId, week
+    );
+    if (upd.changes) return next;
+    const cur = (await db.get("SELECT freeze_stock FROM settings WHERE user_id = ?", userId)) as any;
+    return Number(cur?.freeze_stock ?? stock);
   }
   return stock;
 }

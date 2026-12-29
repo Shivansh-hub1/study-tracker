@@ -60,14 +60,22 @@ export async function GET(req: NextRequest) {
     db.all("SELECT from_day, to_day, minutes FROM time_transfers WHERE user_id = ?", user.id),
   ]);
 
-  // Lazy weekly freeze grant (same logic as /api/streak).
+  // Lazy weekly freeze grant (atomic so concurrent Monday loads never double-grant).
   let stock = Number((setRow as any)?.freeze_stock ?? 1);
   if (((setRow as any)?.freeze_week || "") !== week) {
     const deep = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'deep_freeze'", user.id)) as any;
     const cryo = (await db.get("SELECT id FROM xp_purchases WHERE user_id = ? AND item = 'cryo'", user.id)) as any;
     const cap = cryo ? 7 : deep ? 5 : 3;
-    stock = stock < cap ? stock + 1 : stock;
-    await db.run("UPDATE settings SET freeze_stock = ?, freeze_week = ? WHERE user_id = ?", stock, week, user.id);
+    const next = stock < cap ? stock + 1 : stock;
+    const upd = await db.run(
+      "UPDATE settings SET freeze_stock = ?, freeze_week = ? WHERE user_id = ? AND COALESCE(freeze_week, '') != ?",
+      next, week, user.id, week
+    );
+    if (upd.changes) stock = next;
+    else {
+      const cur = (await db.get("SELECT freeze_stock FROM settings WHERE user_id = ?", user.id)) as any;
+      stock = Number(cur?.freeze_stock ?? stock);
+    }
   }
 
   const __payload = {

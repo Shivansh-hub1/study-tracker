@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   const plan: Array<{ icon: string; title: string; sub: string; href: string }> = [];
 
   // 1) Weakest subject nudge (least minutes in the last 7 days among subjects with a target)
-  const weekAgo = new Date(nowLocal.getTime() - 7 * DAY).toISOString();
+  const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
   const subjRows = (await db.all(
     `SELECT s.id, s.name, s.target_minutes, COALESCE(SUM(CASE WHEN se.started_at >= ? THEN se.duration_sec ELSE 0 END), 0) as week_sec
      FROM subjects s LEFT JOIN sessions se ON se.subject_id = s.id
@@ -61,15 +61,16 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // 4) Daily goal nudge
-  const todaySec = (await db.get(
-    "SELECT COALESCE(SUM(duration_sec),0) as c FROM sessions WHERE user_id = ? AND started_at >= ?",
-    user.id, startTodayUtc
-  )) as any;
-  const todayMin = Math.round(Number(todaySec?.c || 0) / 60);
+  // 4) Daily goal nudge (uses user's configured target from settings)
+  const [todaySec, setRow] = await Promise.all([
+    db.get("SELECT COALESCE(SUM(duration_sec),0) as c FROM sessions WHERE user_id = ? AND started_at >= ?", user.id, startTodayUtc),
+    db.get("SELECT daily_target_min FROM settings WHERE user_id = ?", user.id),
+  ]);
+  const goalMin = Math.max(15, Number((setRow as any)?.daily_target_min || 120));
+  const todayMin = Math.round(Number((todaySec as any)?.c || 0) / 60);
   plan.push({
-    icon: todayMin >= 120 ? "check" : "timer",
-    title: todayMin >= 120 ? "Daily goal already hit — legendary" : `${Math.max(0, 120 - todayMin)} min left to hit today's 2h goal`,
+    icon: todayMin >= goalMin ? "check" : "timer",
+    title: todayMin >= goalMin ? "Daily goal already hit — legendary" : `${Math.max(0, goalMin - todayMin)} min left to hit today's ${goalMin}m goal`,
     sub: `${todayMin} min studied today`,
     href: "/timer",
   });

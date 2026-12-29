@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   if (!title || !body) {
     return NextResponse.json({ error: "Notification title and message are required" }, { status: 400 });
   }
-  if (targetUserId !== null && (!Number.isFinite(targetUserId) || targetUserId <= 0)) {
+  if (targetUserId !== null && (!Number.isInteger(targetUserId) || targetUserId <= 0)) {
     return NextResponse.json({ error: "Invalid target user" }, { status: 400 });
   }
 
@@ -58,8 +58,11 @@ export async function POST(req: NextRequest) {
       webPushSent = await sendPushToUser(db, targetUserId, { title, body, url: "/dashboard" }).catch(() => 0);
     } else {
       const subs = await db.all<{ user_id: number }>("SELECT DISTINCT user_id FROM push_subscriptions");
-      for (const s of subs) {
-        webPushSent += await sendPushToUser(db, s.user_id, { title, body, url: "/dashboard" }).catch(() => 0);
+      for (let i = 0; i < subs.length; i += 10) {
+        const res = await Promise.allSettled(
+          subs.slice(i, i + 10).map((s) => sendPushToUser(db, s.user_id, { title, body, url: "/dashboard" }))
+        );
+        for (const r of res) if (r.status === "fulfilled") webPushSent += r.value;
       }
     }
   }
@@ -74,7 +77,7 @@ export async function DELETE(req: NextRequest) {
 
   const idParam = new URL(req.url).searchParams.get("id");
   const id = Number(idParam);
-  if (!Number.isFinite(id) || id <= 0) {
+  if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid notification id" }, { status: 400 });
   }
   const db = await getDb();

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getAdminUser } from "@/lib/auth";
+import { getAdminUser, signUnsubscribeToken } from "@/lib/auth";
 import { getUserEmailContext } from "@/lib/email-ctx";
 import { renderTemplate, sendRaw, mailConfigured, EMAIL_TEMPLATE_IDS, EmailTemplateId } from "@/lib/mailer";
 
@@ -18,7 +18,7 @@ async function resolve(req: NextRequest, idStr: string) {
   const admin = await getAdminUser();
   if (!admin) return { err: NextResponse.json({ error: "Admins only" }, { status: 403 }) };
   const id = Number(idStr);
-  if (!Number.isFinite(id)) return { err: NextResponse.json({ error: "Bad id" }, { status: 400 }) };
+  if (!Number.isInteger(id) || id <= 0) return { err: NextResponse.json({ error: "Bad id" }, { status: 400 }) };
 
   const sp = req.nextUrl.searchParams;
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
@@ -76,9 +76,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Emails are disabled for this user — enable them in Edit first" }, { status: 400 });
   }
   if (!mailConfigured()) {
-    return NextResponse.json({ error: "SMTP is not configured (set SMTP_HOST / SMTP_USER / SMTP_PASS)" }, { status: 400 });
+    return NextResponse.json({ error: "Email sending is not configured (set RESEND_API_KEY or SMTP_HOST / SMTP_USER / SMTP_PASS)" }, { status: 400 });
   }
 
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");
+  const unsubUrl = `${baseUrl}/api/unsubscribe?token=${encodeURIComponent(await signUnsubscribeToken(ctx.id))}`;
   const rendered = renderTemplate(template, {
     name: ctx.name,
     studiedMin: ctx.studiedMin,
@@ -86,11 +88,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     freezeStock: ctx.freezeStock,
     customSubject,
     customBody,
+    unsubscribeUrl: unsubUrl,
   });
   try {
-    await sendRaw(ctx.email, rendered.subject, rendered.html, rendered.text);
+    await sendRaw(ctx.email, rendered.subject, rendered.html, rendered.text, unsubUrl);
   } catch (e: any) {
-    return NextResponse.json({ error: `Send failed: ${e?.message || "unknown error"}` }, { status: 502 });
+    console.error("[admin] email send failed", e);
+    return NextResponse.json({ error: "Send failed — check email settings and server logs" }, { status: 502 });
   }
   return NextResponse.json({ ok: true, to: ctx.email, subject: rendered.subject });
 }

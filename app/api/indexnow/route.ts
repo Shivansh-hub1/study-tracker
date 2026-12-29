@@ -1,5 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { CANONICAL_SITE_URL } from "@/lib/seo";
+import { getAdminUser } from "@/lib/auth";
+import { cronAuthorized } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -22,7 +24,10 @@ const URLS = [
   `${CANONICAL_SITE_URL}/blog/analytics-driven-study`,
 ];
 
-export async function POST() {
+async function run(req: NextRequest) {
+  if (!cronAuthorized(req) && !(await getAdminUser())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const res = await fetch("https://api.indexnow.org/indexnow", {
       method: "POST",
@@ -42,6 +47,10 @@ export async function POST() {
   }
 }
 
-export async function GET() {
-  return POST();
+export async function POST(req: NextRequest) {
+  return run(req);
+}
+
+export async function GET(req: NextRequest) {
+  return run(req);
 }

@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb, ensureSettings } from "@/lib/db";
-import { signToken, setAuthCookie } from "@/lib/auth";
+import { signToken, setAuthCookie, signUnsubscribeToken } from "@/lib/auth";
 import { sendWelcome } from "@/lib/mailer";
 import { DPDP_NOTICE_VERSION } from "@/lib/dpdp";
+import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
 export async function POST(req: NextRequest) {
+  if (!(await limit(`signup:${clientIp(req)}`, 10, 3600))) return tooMany(3600);
   const { name, email, password, dpdpConsent, emailConsent } = await req.json().catch(() => ({}));
   const nm = String(name || "").trim();
   const em = String(email || "").toLowerCase().trim();
@@ -41,6 +43,7 @@ export async function POST(req: NextRequest) {
     "INSERT INTO users (name, email, password_hash, role, emails_opt_out, consent_version, consent_given_at, created_at) VALUES (?,?,?,?,?,?,?,?)",
     nm,
     em,
+    // hashSync: bcryptjs async calls setImmediate, which crashes the Edge runtime.
     bcrypt.hashSync(pw, 10),
     "user",
     optInEmail ? 0 : 1,
@@ -60,10 +63,10 @@ export async function POST(req: NextRequest) {
 
   const token = await signToken(info.lastInsertRowid);
   setAuthCookie(token);
-  // Only send welcome email if the user explicitly opted into study emails (DPDP Rule 4)
   if (optInEmail) {
     try {
-      await sendWelcome(em, nm);
+      const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");
+      await sendWelcome(em, nm, `${base}/api/unsubscribe?token=${encodeURIComponent(await signUnsubscribeToken(info.lastInsertRowid))}`);
     } catch (e) {
       console.error("welcome email failed", e);
     }

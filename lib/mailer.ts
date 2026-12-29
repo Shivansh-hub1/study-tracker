@@ -6,7 +6,7 @@ import { CANONICAL_SITE_URL } from "./seo";
  *
  * Env vars:
  *   RESEND_API_KEY  re_... API key (used first; works on Cloudflare Workers)
- *   MAIL_FROM       default "FocusFlow <SMTP_USER>" or "FocusFlow <no-reply@focusflow.app>"
+ *   MAIL_FROM       default "FocusFlow <SMTP_USER>" or "FocusFlow <no-reply@shivanshdev.qzz.io>"
  *   SMTP_HOST       e.g. smtp.gmail.com (Node fallback)
  *   SMTP_USER       e.g. your@gmail.com (Node fallback)
  *   SMTP_PASS       app password / SMTP key (Node fallback)
@@ -14,26 +14,35 @@ import { CANONICAL_SITE_URL } from "./seo";
  */
 
 function fromAddr(): string {
-  return process.env.MAIL_FROM || `FocusFlow <${process.env.SMTP_USER || "no-reply@focusflow.app"}>`;
+  return process.env.MAIL_FROM || `FocusFlow <${process.env.SMTP_USER || "no-reply@shivanshdev.qzz.io"}>`;
 }
 
 function unsubEmail(from: string): string {
   const m = from.match(/<([^>]+)>/);
-  return m?.[1] || process.env.SMTP_USER || (from.includes("@") ? from.trim() : "no-reply@focusflow.app");
+  return m?.[1] || process.env.SMTP_USER || (from.includes("@") ? from.trim() : "no-reply@shivanshdev.qzz.io");
 }
+
+let cachedTransport: any = null;
+let cachedTransportKey = "";
 
 async function transport() {
   const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null;
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const key = `${SMTP_HOST}:${port}:${SMTP_USER}:${SMTP_PASS}`;
+  if (cachedTransport && cachedTransportKey === key) return cachedTransport;
   try {
     const nodemailer = (await import("nodemailer")).default;
-    const port = Number(process.env.SMTP_PORT) || 465;
-    return nodemailer.createTransport({
+    cachedTransport = nodemailer.createTransport({
       host: SMTP_HOST,
       port,
       secure: port === 465,
+      pool: true,
+      maxConnections: 3,
       auth: { user: SMTP_USER, pass: SMTP_PASS },
     });
+    cachedTransportKey = key;
+    return cachedTransport;
   } catch {
     return null;
   }
@@ -45,9 +54,15 @@ export function mailConfigured(): boolean {
   return !!(SMTP_HOST && SMTP_USER && SMTP_PASS);
 }
 
-async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
+async function send(to: string, subject: string, html: string, text: string, unsubscribeUrl?: string): Promise<boolean> {
   const from = fromAddr();
-  const headers = { "List-Unsubscribe": `<mailto:${unsubEmail(from)}>` };
+  const mailto = `mailto:${unsubEmail(from)}?subject=unsubscribe`;
+  const headers: Record<string, string> = unsubscribeUrl
+    ? {
+        "List-Unsubscribe": `<${unsubscribeUrl}>, <${mailto}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      }
+    : { "List-Unsubscribe": `<${mailto}>` };
   const resendKey = process.env.RESEND_API_KEY;
   if (resendKey) {
     const res = await fetch("https://api.resend.com/emails", {
@@ -68,12 +83,12 @@ async function send(to: string, subject: string, html: string, text: string): Pr
 }
 
 /** Low-level send for admin-composed emails (subject/html/text pre-rendered). */
-export async function sendRaw(to: string, subject: string, html: string, text: string): Promise<boolean> {
-  return send(to, subject, html, text);
+export async function sendRaw(to: string, subject: string, html: string, text: string, unsubscribeUrl?: string): Promise<boolean> {
+  return send(to, subject, html, text, unsubscribeUrl);
 }
 
 function siteUrl(): string {
-  return process.env.NEXT_PUBLIC_SITE_URL || CANONICAL_SITE_URL;
+  return (process.env.NEXT_PUBLIC_SITE_URL || CANONICAL_SITE_URL).replace(/\/$/, "");
 }
 
 function fmtMinutes(min: number): string {
@@ -84,8 +99,13 @@ function fmtMinutes(min: number): string {
   return `${m}m`;
 }
 
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function esc(s: string): string {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 export type EmailTemplateId = "welcome" | "streak" | "progress" | "feedback" | "comeback" | "custom" | "digest";
@@ -98,10 +118,14 @@ function layout(opts: {
   body: string;
   ctaText?: string;
   ctaUrl?: string;
+  unsubscribeUrl?: string;
 }): string {
+  const unsubFooter = opts.unsubscribeUrl
+    ? `<a href="${esc(opts.unsubscribeUrl)}" style="color:#64748b;text-decoration:underline;">Unsubscribe</a> or manage consent in <a href="${esc(siteUrl())}/settings" style="color:#94a3b8;">Privacy &amp; Settings</a>.`
+    : `Manage email consent anytime in <a href="${esc(siteUrl())}/settings" style="color:#94a3b8;">Privacy &amp; Settings</a> or reply &ldquo;stop&rdquo;.`;
   return `<!DOCTYPE html>
 <html><body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;">${opts.preheader}</div>
+<div style="display:none;max-height:0;overflow:hidden;">${esc(opts.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px;">
 <tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
@@ -109,15 +133,15 @@ function layout(opts: {
     <span style="display:inline-block;background:#6366f1;color:#fff;font-weight:bold;font-size:15px;border-radius:9px;padding:7px 13px;">⏱ FocusFlow</span>
   </td></tr>
   <tr><td style="background:#ffffff;border-radius:16px;padding:32px 30px;border:1px solid #e2e8f0;">
-    <h1 style="margin:0 0 14px;font-size:22px;color:#0f172a;letter-spacing:-0.4px;">${opts.heading}</h1>
+    <h1 style="margin:0 0 14px;font-size:22px;color:#0f172a;letter-spacing:-0.4px;">${esc(opts.heading)}</h1>
     ${opts.body}
     ${opts.ctaText && opts.ctaUrl ? `<div style="margin-top:26px;text-align:center;">
-      <a href="${opts.ctaUrl}" style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;border-radius:11px;padding:13px 28px;">${opts.ctaText}</a>
+      <a href="${esc(opts.ctaUrl)}" style="display:inline-block;background:#6366f1;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;border-radius:11px;padding:13px 28px;">${esc(opts.ctaText)}</a>
     </div>` : ""}
   </td></tr>
   <tr><td style="padding:18px 8px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">
-    Sent by FocusFlow · <a href="${siteUrl()}" style="color:#94a3b8;">your study tracker</a><br/>
-    Manage email consent anytime in <a href="${siteUrl()}/settings" style="color:#94a3b8;">Privacy & Settings</a> or reply &ldquo;stop&rdquo;.
+    Sent by FocusFlow · <a href="${esc(siteUrl())}" style="color:#94a3b8;">your study tracker</a><br/>
+    ${unsubFooter}
   </td></tr>
 </table>
 </td></tr></table>
@@ -141,11 +165,12 @@ export function renderTemplate(
     bestDayMin?: number;
     topSubject?: string;
     topSubjectMin?: number;
+    unsubscribeUrl?: string;
   }
 ): { subject: string; html: string; text: string } {
-  const firstRaw = ctx.name.split(" ")[0] || "there";
-  const first = esc(firstRaw);
+  const first = String(ctx.name || "").trim().split(/\s+/)[0] || "there";
   const url = `${siteUrl()}/timer`;
+  const unsubLine = ctx.unsubscribeUrl ? `\nUnsubscribe: ${ctx.unsubscribeUrl}` : `\nManage email preferences: ${siteUrl()}/settings`;
 
   if (kind === "welcome") {
     const html = layout({
@@ -164,6 +189,7 @@ export function renderTemplate(
     </p>`,
       ctaText: "Start your first session →",
       ctaUrl: url,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `Welcome to FocusFlow, ${first}!
 
@@ -176,8 +202,7 @@ You'll get a short daily email with your progress — and a warning if your stre
 
 Start your first session: ${url}
 
-— FocusFlow · ${siteUrl()}
-Don't want daily emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: "Welcome to FocusFlow 🎉", html, text };
   }
 
@@ -205,6 +230,7 @@ Don't want daily emails? Just reply "stop".`;
       </p>`,
       ctaText: "Keep it going →",
       ctaUrl: url,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `Nice work today, ${first}!
 
@@ -212,8 +238,7 @@ You studied ${fmtMinutes(studiedMin)} today — your ${streak}-day streak is saf
 
 Keep it going: ${url}
 
-— FocusFlow · ${siteUrl()}
-Don't want daily emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: `✅ ${fmtMinutes(studiedMin)} studied — ${streak}-day streak safe`, html, text };
   }
 
@@ -237,14 +262,14 @@ Don't want daily emails? Just reply "stop".`;
     ${freezeLine}`,
       ctaText: "Start a 15-min session →",
       ctaUrl: url,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `${first}, your ${streak}-day streak breaks tonight.
 
 You haven't logged any study time today. One 15-minute session is all it takes to keep the chain alive:
 ${url}
 ${freezeStock > 0 ? `Rest day? You have ${freezeStock} streak freeze${freezeStock === 1 ? "" : "s"} in stock — use one from your dashboard before midnight.` : ""}
-— FocusFlow · ${siteUrl()}
-Don't want daily emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: `⚠️ Your ${streak}-day streak breaks tonight`, html, text };
   }
 
@@ -265,6 +290,7 @@ Don't want daily emails? Just reply "stop".`;
     </p>`,
       ctaText: "Open your dashboard →",
       ctaUrl: `${siteUrl()}/dashboard`,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `Quick question, ${first} —
 
@@ -274,7 +300,7 @@ Just reply to this email — it comes straight to me.
 
 ${siteUrl()}/dashboard
 
-— FocusFlow · ${siteUrl()}`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: "How's FocusFlow working for you?", html, text };
   }
 
@@ -291,6 +317,7 @@ ${siteUrl()}/dashboard
     </p>`,
       ctaText: "Pick up where you left off →",
       ctaUrl: url,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `Long time no study, ${first} —
 
@@ -298,8 +325,7 @@ You haven't been around lately. No guilt — life happens. But your subjects are
 
 ${url}
 
-— FocusFlow · ${siteUrl()}
-Don't want daily emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: "Your study streak misses you 🌱", html, text };
   }
 
@@ -323,6 +349,7 @@ Don't want daily emails? Just reply "stop".`;
         </p>`,
         ctaText: "Start a session →",
         ctaUrl: url,
+        unsubscribeUrl: ctx.unsubscribeUrl,
       });
       const text = `A quiet week, ${first} —
 
@@ -330,8 +357,7 @@ No study time in the last 7 days. Start with one 15-minute session today and the
 
 ${url}
 
-— FocusFlow · ${siteUrl()}
-Don't want weekly emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
       return { subject: "📊 Your week: a fresh start", html, text };
     }
     const card = (val: string, lbl: string) => `<td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 10px;text-align:center;width:25%;">
@@ -355,6 +381,7 @@ Don't want weekly emails? Just reply "stop".`;
       </p>`,
       ctaText: "See your full progress →",
       ctaUrl: `${siteUrl()}/progress`,
+      unsubscribeUrl: ctx.unsubscribeUrl,
     });
     const text = `Your week, ${first}:
 
@@ -366,8 +393,7 @@ Streak: ${ctx.streak} days 🔥` : ""}
 
 ${siteUrl()}/progress
 
-— FocusFlow · ${siteUrl()}
-Don't want weekly emails? Just reply "stop".`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
     return { subject: `📊 Your week: ${fmtMinutes(weekMin)} of focus`, html, text };
   }
 
@@ -379,24 +405,25 @@ Don't want weekly emails? Just reply "stop".`;
     .map((p) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.65;">${esc(p).replace(/\n/g, "<br/>")}</p>`)
     .join("");
   const html = layout({
-    preheader: esc(bodyText.slice(0, 120)),
+    preheader: bodyText.slice(0, 120),
     heading: `✉️ A message from FocusFlow`,
     body: paragraphs || `<p style="margin:0;color:#334155;font-size:15px;line-height:1.65;">(no content)</p>`,
     ctaText: "Open FocusFlow →",
     ctaUrl: `${siteUrl()}/dashboard`,
+    unsubscribeUrl: ctx.unsubscribeUrl,
   });
   const text = `${subject}
 
 ${bodyText}
 
-— FocusFlow · ${siteUrl()}`;
+— FocusFlow · ${siteUrl()}${unsubLine}`;
   return { subject, html, text };
 }
 
 /* ---------- automated sends (cron + signup) ---------- */
-export async function sendWelcome(to: string, name: string): Promise<boolean> {
-  const r = renderTemplate("welcome", { name });
-  return send(to, r.subject, r.html, r.text);
+export async function sendWelcome(to: string, name: string, unsubscribeUrl?: string): Promise<boolean> {
+  const r = renderTemplate("welcome", { name, unsubscribeUrl });
+  return send(to, r.subject, r.html, r.text, unsubscribeUrl);
 }
 
 export async function sendDaily(opts: {
@@ -407,15 +434,18 @@ export async function sendDaily(opts: {
   atRisk: boolean;
   frozenToday: boolean;
   freezeStock: number;
+  unsubscribeUrl?: string;
 }): Promise<boolean> {
+  if (opts.studiedMin === 0 && opts.frozenToday) return false;
   const kind: EmailTemplateId = opts.studiedMin > 0 ? "progress" : "streak";
   const r = renderTemplate(kind, {
     name: opts.name,
     studiedMin: opts.studiedMin,
     streak: opts.streak,
     freezeStock: opts.freezeStock,
+    unsubscribeUrl: opts.unsubscribeUrl,
   });
-  return send(opts.to, r.subject, r.html, r.text);
+  return send(opts.to, r.subject, r.html, r.text, opts.unsubscribeUrl);
 }
 
 /* ---------- password reset ---------- */
