@@ -2545,3 +2545,227 @@ html[data-zen-active="1"] .pet-wrap { display: none; }
 .cmdk-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmdk-item-hint { font-size: 11px; color: var(--muted); flex-shrink: 0; }
 .cmdk-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* ============ FOCUSIFY OBSIDIAN THEME (inspired by focusify.com) ============ */
+:root[data-theme="focusify"] {
+  --bg: #0b0b10;
+  --bg-grad:
+    radial-gradient(ellipse 80% 50% at 50% -12%, rgba(99, 102, 241, 0.16), transparent 68%),
+    radial-gradient(ellipse 50% 40% at 92% 100%, rgba(79, 70, 229, 0.08), transparent 65%),
+    #0b0b10;
+  --surface: #111119;
+  --surface-2: #171722;
+  --border: rgba(255, 255, 255, 0.085);
+  --hairline: rgba(255, 255, 255, 0.06);
+  --text: #ffffff;
+  --text-secondary: #e2e2ea;
+  --muted: rgba(255, 255, 255, 0.64);
+  --faint: rgba(255, 255, 255, 0.44);
+  --accent: #818cf8;
+  --accent-active: #5b52f0;
+  --accent-2: #6366f1;
+  --accent-soft: rgba(99, 102, 241, 0.16);
+  --accent-grad: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
+  --on-accent: #ffffff;
+  --glow: 0 5px 18px rgba(79, 70, 229, 0.36);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.42);
+  --ring: rgba(129, 140, 248, 0.45);
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --success: #34d399;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  color-scheme: dark;
+}
+:root[data-theme="focusify"] ::selection { background: #4f46e5; color: #ffffff; }
+:root[data-theme="focusify"] :focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+
+:root[data-theme="focusify"] .app-shell {
+  background: var(--bg-grad);
+  background-attachment: fixed;
+}
+
+/* Space Grotesk display + tabular timer numerals paired with Inter body */
+:root[data-theme="focusify"] .timer-display,
+:root[data-theme="focusify"] .stat-num {
+  font-family: var(--font-space-grotesk), "Space Grotesk", var(--font-inter), sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+/* Keep running timer digits crisp white inside the glowing indigo ring (Focusify look + high contrast) */
+:root[data-theme="focusify"] .timer-display {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  color: #ffffff !important;
+}
+:root[data-theme="focusify"] .topbar h1 {
+  font-family: var(--font-space-grotesk), "Space Grotesk", var(--font-inter), sans-serif;
+  letter-spacing: -0.03em;
+}
+
+/* Translucent hairline bento cards */
+:root[data-theme="focusify"] .card {
+  background: rgba(255, 255, 255, 0.028);
+  border-color: rgba(255, 255, 255, 0.085);
+  border-radius: 16px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 28px rgba(0, 0, 0, 0.32);
+}
+:root[data-theme="focusify"] .card:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(129, 140, 248, 0.36);
+}
+:root[data-theme="focusify"] .topbar {
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Frosted obsidian chrome: dock, popovers, sidebar, menus, modals, toasts */
+:root[data-theme="focusify"] .sidebar {
+  background: rgba(10, 11, 16, 0.82);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+:root[data-theme="focusify"] .fnav-pill,
+:root[data-theme="focusify"] .fnav-pop[popover],
+:root[data-theme="focusify"] .modal,
+:root[data-theme="focusify"] .menu,
+:root[data-theme="focusify"] .toast {
+  background: rgba(10, 11, 16, 0.82);
+  border-color: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+:root[data-theme="focusify"] .modal { border-radius: 20px; }
+:root[data-theme="focusify"] .modal-overlay {
+  background: rgba(5, 6, 12, 0.68);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+:root[data-theme="focusify"] .snav.active,
+:root[data-theme="focusify"] .fnav-link.active,
+:root[data-theme="focusify"] .fnav-link[aria-current="page"],
+:root[data-theme="focusify"] .fnav-pop-link.active,
+:root[data-theme="focusify"] .fnav-pop-link[aria-current="page"] {
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  border-color: rgba(129, 140, 248, 0.3);
+}
+:root[data-theme="focusify"] .fnav-logo,
+:root[data-theme="focusify"] .sbrand .logo {
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+/* Specular indigo-600 primary button + hairline ghost/secondary controls */
+:root[data-theme="focusify"] .btn {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+:root[data-theme="focusify"] .btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+:root[data-theme="focusify"] .btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-theme="focusify"] .btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+}
+:root[data-theme="focusify"] .btn-primary,
+:root[data-theme="focusify"] .timer-tab.active {
+  background: #4f46e5;
+  border-color: rgba(165, 180, 252, 0.28);
+  color: #ffffff;
+  box-shadow: 0 5px 16px rgba(79, 70, 229, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+:root[data-theme="focusify"] .btn-primary:hover {
+  background: #5b52f0;
+  border-color: rgba(165, 180, 252, 0.42);
+  color: #ffffff;
+  filter: none;
+}
+:root[data-theme="focusify"] .iconbtn {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+:root[data-theme="focusify"] .iconbtn:hover {
+  color: #c7d2fe;
+  border-color: rgba(129, 140, 248, 0.45);
+  background: rgba(99, 102, 241, 0.12);
+}
+
+/* Segmented timer tabs, pills, badges & chips */
+:root[data-theme="focusify"] .timer-tabs {
+  background: rgba(10, 11, 16, 0.72);
+  border-color: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+:root[data-theme="focusify"] .badge {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border: 1px solid rgba(129, 140, 248, 0.22);
+}
+:root[data-theme="focusify"] .chip {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+}
+:root[data-theme="focusify"] .chip.on {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #c7d2fe;
+  box-shadow: 0 0 12px -3px rgba(99, 102, 241, 0.55);
+}
+
+/* Inputs & selects (keep background-color separate so select chevrons stay intact) */
+:root[data-theme="focusify"] .input,
+:root[data-theme="focusify"] .select,
+:root[data-theme="focusify"] textarea.input {
+  background-color: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  color: #f4f4f8;
+}
+:root[data-theme="focusify"] .input:focus,
+:root[data-theme="focusify"] .select:focus,
+:root[data-theme="focusify"] textarea.input:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.28);
+}
+:root[data-theme="focusify"] .select option,
+:root[data-theme="focusify"] select.input option {
+  background-color: #13131d;
+  color: #f4f4f8;
+}
+
+/* Landing page token mapping when Focusify Obsidian is active */
+:root[data-theme="focusify"] .land {
+  --notion-canvas: #0b0b10;
+  --notion-canvas-soft: #0b0b10;
+  --notion-surface: #12121b;
+  --notion-ink: #ffffff;
+  --notion-ink-secondary: #e2e2ea;
+  --notion-ink-muted: rgba(255, 255, 255, 0.64);
+  --notion-ink-faint: rgba(255, 255, 255, 0.44);
+  --notion-hairline: rgba(255, 255, 255, 0.085);
+  --notion-primary: #4f46e5;
+  --notion-primary-active: #5b52f0;
+  --notion-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --notion-shadow-elevated: 0 10px 30px rgba(0, 0, 0, 0.5);
+  background: var(--bg-grad);
+  background-attachment: fixed;
+}
+
+/* Respect reduced-motion & avoid extra blur cost on very low-motion pref */
+:root[data-motion="reduced"][data-theme="focusify"] .card,
+:root[data-motion="reduced"][data-theme="focusify"] .btn-primary {
+  transition: none;
+}

@@ -6,6 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 export const THEMES = [
   { id: "light", name: "Notion Daylight", tone: "light", swatch: "linear-gradient(135deg,#f6f5f4,#0075de)" },
   { id: "dark", name: "Notion Graphite", tone: "dark", swatch: "linear-gradient(135deg,#202020,#2e8cff)" },
+  { id: "focusify", name: "Focusify Obsidian", tone: "dark", swatch: "linear-gradient(135deg,#0b0b10 0%,#1f1c3a 42%,#4f46e5 75%,#818cf8 100%)" },
   { id: "nebula", name: "Nebula Neon", tone: "dark", swatch: "linear-gradient(135deg,#a855f7,#fb7185)" },
   { id: "matrix", name: "Matrix Neon", tone: "dark", swatch: "linear-gradient(135deg,#10b981,#a3e635)" },
   { id: "cyber", name: "Cyber Neon", tone: "dark", swatch: "linear-gradient(135deg,#22d3ee,#f0abfc)" },
