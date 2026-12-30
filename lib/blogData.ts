@@ -206,7 +206,7 @@ export const BLOG_POSTS: BlogPost[] = [
       },
       {
         q: "How does FocusFlow protect my analytics privacy?",
-        a: "All session metrics are saved locally in your browser SQLite database. Your study data belongs entirely to you."
+        a: "Session metrics are stored in your authenticated Turso (libSQL) cloud database with offline PWA caching, zero ads, and full DPDP Act 2023 export and account erasure controls."
       }
     ],
     content: [

@@ -3,6 +3,10 @@ import { CANONICAL_SITE_URL } from "@/lib/seo";
 
 export const runtime = "edge";
 
+// Single wildcard rule keeps every search-discovery and user-retrieval agent eligible
+// (Googlebot, Bingbot, OAI-SearchBot, Claude-SearchBot, PerplexityBot, ChatGPT-User, etc.)
+// without silently excluding crawlers omitted from a named allowlist.
+// /_next/ is intentionally NOT disallowed so search renderers can load CSS/JS chunks.
 const DISALLOWED_ROUTES = [
   "/api/",
   "/dashboard",
@@ -10,7 +14,9 @@ const DISALLOWED_ROUTES = [
   "/settings",
   "/sessions",
   "/subjects",
-
+  "/expenses",
+  "/timetable",
+  "/room",
   "/shop",
   "/dsa",
   "/webdev",
@@ -20,7 +26,6 @@ const DISALLOWED_ROUTES = [
   "/offline",
   "/forgot",
   "/reset",
-  "/_next/",
 ];
 
 const ALLOWED_ROUTES = [
@@ -32,20 +37,16 @@ const ALLOWED_ROUTES = [
   "/about",
   "/blog",
   "/blog/*",
+  "/u/*",
+  "/pricing.md",
+  "/llms.txt",
   "/privacy",
   "/terms",
-  "/login",
-  "/signup",
 ];
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      {
-        userAgent: ["Googlebot", "Google-Extended", "GPTBot", "PerplexityBot", "ClaudeBot", "Applebot"],
-        allow: ALLOWED_ROUTES,
-        disallow: DISALLOWED_ROUTES,
-      },
       {
         userAgent: "*",
         allow: ALLOWED_ROUTES,

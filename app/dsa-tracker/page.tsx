@@ -6,8 +6,8 @@ import { SITE_NAME, CANONICAL_SITE_URL, AUTHOR_INFO } from "@/lib/seo";
 
 export function generateMetadata(): Metadata {
   return {
-    title: "DSA Tracker — Free Data Structures & Algorithms Practice & Revision Tracker | FocusFlow",
-    description: "The #1 free DSA tracker for coders. Track 18 modules from Arrays and Trees to Dynamic Programming. Includes SM-2 spaced repetition revision and LeetCode logging.",
+    title: "DSA Tracker — Free 18-Module Roadmap & SM-2 Revision",
+    description: "Free DSA tracker for developers. Track 18 modules from Arrays and Trees to Dynamic Programming with SM-2 spaced repetition, Pomodoro timers, and streak heatmaps.",
     keywords: [
       "DSA tracker",
       "dsa tracker",

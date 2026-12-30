@@ -66,6 +66,9 @@ export default function BlogPostPage({ params }: Props) {
         headline: post.title,
         description: post.metaDescription,
         url: articleUrl,
+        image: `${CANONICAL_SITE_URL}/opengraph-image`,
+        inLanguage: "en",
+        wordCount: post.content.join(" ").split(/\s+/).filter(Boolean).length,
         datePublished: post.date,
         dateModified: post.date,
         author: {
@@ -78,7 +81,12 @@ export default function BlogPostPage({ params }: Props) {
           "@type": "Organization",
           name: SITE_NAME,
           url: `${CANONICAL_SITE_URL}/`,
-          logo: `${CANONICAL_SITE_URL}/icon-512.webp`,
+          logo: {
+            "@type": "ImageObject",
+            url: `${CANONICAL_SITE_URL}/icon-512.webp`,
+            width: 512,
+            height: 512,
+          },
         },
         mainEntityOfPage: articleUrl,
         keywords: post.tags.join(", "),
@@ -152,7 +160,7 @@ export default function BlogPostPage({ params }: Props) {
 
             <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 13, color: "var(--muted)", borderBottom: "1px solid var(--border)", paddingBottom: 16 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Calendar size={14} /> {post.date}
+                <Calendar size={14} /> <time dateTime={post.date}>{post.date}</time>
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Clock size={14} /> {post.readTime}

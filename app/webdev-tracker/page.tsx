@@ -6,8 +6,8 @@ import { SITE_NAME, CANONICAL_SITE_URL, AUTHOR_INFO } from "@/lib/seo";
 
 export function generateMetadata(): Metadata {
   return {
-    title: "Web Dev Tracker — Free Full-Stack Web Development Roadmap & Progress Tracker | FocusFlow",
-    description: "The #1 free web dev tracker. Track your journey from HTML/CSS and JavaScript to React, Next.js, Node APIs, SQL, and Full-Stack production deployment.",
+    title: "Web Dev Tracker — Free Full-Stack Roadmap & Progress",
+    description: "Free full-stack web dev tracker covering HTML/CSS, TypeScript, React, Next.js, Node APIs, SQL, auth, and deployment across 18 structured modules.",
     keywords: [
       "web dev tracker",
       "webdev tracker",

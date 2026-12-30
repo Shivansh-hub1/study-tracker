@@ -16,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(CANONICAL_SITE_URL),
     title: {
-      default: `${SITE_NAME} (Focus Flow) — #1 Free Study & DSA Tracker | Web Dev Roadmap`,
+      default: `${SITE_NAME} (Focus Flow) — Free DSA Tracker, Web Dev Roadmap & Timer`,
       template: `%s | ${SITE_NAME}`,
     },
     description: SITE_DESCRIPTION,
@@ -43,8 +43,6 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
-      site: "@FocusFlowApp",
-      creator: "@FocusFlowApp",
       title: `${SITE_NAME} (Focus Flow) — Free Study & DSA Tracker`,
       description: SITE_DESCRIPTION,
       images: ["/opengraph-image"],
@@ -62,7 +60,6 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: "/apple-icon.svg",
     },
     other: {
-      "theme-color": "#191919",
       "color-scheme": "dark light",
     },
   };
@@ -99,21 +96,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         name: SITE_NAME,
         alternateName: SITE_ALTERNATE_NAMES,
         description: SITE_DESCRIPTION,
-        potentialAction: { "@type": "SearchAction", target: { "@type": "EntryPoint", urlTemplate: `${base}/search?q={search_term_string}` }, "query-input": "required name=search_term_string" },
-        publisher: { "@type": "Organization", name: SITE_NAME, alternateName: "Focus Flow", url: `${base}/` },
-      },
-      {
-        "@type": "SoftwareApplication",
-        "@id": `${base}/#app`,
-        name: SITE_NAME,
-        alternateName: SITE_ALTERNATE_NAMES,
-        url: `${base}/`,
-        applicationCategory: "EducationalApplication, DeveloperApplication, ProductivityApplication",
-        operatingSystem: "Web, All",
-        description: SITE_DESCRIPTION,
-        keywords: SITE_KEYWORDS.join(", "),
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
-        featureList: "Focus timer & Pomodoro, DSA tracker roadmap, WebDev tracker roadmap, Smart revision planner, Habits & streaks, Progress analytics, Achievements & sharing",
+        inLanguage: "en",
+        publisher: { "@id": `${base}/#organization` },
       },
       {
         "@type": "Organization",
@@ -121,9 +105,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         name: SITE_NAME,
         alternateName: ["Focus Flow", "Focus Flow Tracker"],
         url: `${base}/`,
-        logo: `${CANONICAL_SITE_URL}/icon-512.webp`,
-        sameAs: [],
-        contactPoint: { "@type": "ContactPoint", contactType: "customer support", availableLanguage: ["English"] },
+        logo: {
+          "@type": "ImageObject",
+          url: `${CANONICAL_SITE_URL}/icon-512.webp`,
+          width: 512,
+          height: 512,
+        },
+        sameAs: [AUTHOR_INFO.url],
       },
     ],
   };

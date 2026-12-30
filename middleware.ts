@@ -102,6 +102,8 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/themes/") ||
     pathname.startsWith("/og-image") ||
+    pathname === "/llms.txt" ||
+    pathname === "/pricing.md" ||
     pathname.startsWith("/favicon") ||
     pathname.startsWith("/robots.txt") ||
     pathname.startsWith("/llms.txt") ||

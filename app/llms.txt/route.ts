@@ -1,35 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AUTHOR_INFO } from "@/lib/seo";
+import { BLOG_POSTS } from "@/lib/blogData";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
 export async function GET(req: NextRequest) {
   const base = new URL(req.url).origin;
+  const blogLines = BLOG_POSTS.map((p) => `- [${p.title}](${base}/blog/${p.slug}): ${p.excerpt}`).join("\n");
+
   const md = `# FocusFlow (Focus Flow) — Free Study Tracker, DSA Tracker & Web Dev Roadmap
 
-> FocusFlow (also known as Focus Flow, Focus Flow Tracker, and FocusFlow DSA Tracker) is a free, all-in-one study tracker and deep-work focus timer for software developers and students. It integrates an 18-module interactive DSA tracker, full-stack Web Dev roadmap, SM-2 spaced repetition, Pomodoro focus timers, and GitHub-style consistency heatmaps.
+> FocusFlow (also known as Focus Flow, Focus Flow Tracker, and FocusFlow DSA Tracker) is a free ($0/month, no ads, no paywalls) study tracker and deep-work focus timer for software developers and students. It combines an 18-module DSA tracker, an 18-module full-stack Web Dev roadmap, SM-2 spaced repetition revision, Pomodoro focus timers, and consistency heatmaps.
 
-## Keywords & Core Capabilities
+## Verified Facts
+- **Price**: $0/month, free forever, no credit card, no ads (see ${base}/pricing.md)
+- **Creator**: ${AUTHOR_INFO.name} (${AUTHOR_INFO.url})
+- **Storage & Sync**: Authenticated cloud database (Turso/libSQL) with offline PWA caching and queued sync
+- **Privacy & Security**: Zero third-party ads or telemetry pixels; DPDP Act 2023 compliant export & self-service erasure; optional TOTP 2FA with local QR setup
+- **Guest Mode**: Focus timer usable without signing up at ${base}/timer
 
-- **DSA Tracker / DSA Practice Tracker**: 18 structured Data Structures & Algorithms modules from Big-O and Arrays to Graphs and Dynamic Programming.
-- **Web Dev Tracker**: Full-stack modern roadmap covering semantic HTML, CSS Grid, TypeScript, Next.js 14, relational databases, and deployed projects.
-- **Focus Flow Tracker & Focus Timer**: Pomodoro, countdown, and stopwatch timers with ambient sound, background audio, and subject logging.
-- **SM-2 Spaced Repetition**: Automated algorithmic revision schedule that prompts active recall right before memory decay.
+## Core Capabilities
+- **DSA Tracker**: 18 structured Data Structures & Algorithms modules from Big-O and Arrays to Graphs, Dynamic Programming, and Bit Manipulation.
+- **Web Dev Tracker**: 18 full-stack modules covering semantic HTML5, CSS Grid, TypeScript, React, Next.js, SQL, Auth, Testing, and Deployment.
+- **Focus Timer**: Pomodoro, countdown, and stopwatch timers with background clock tracking, lap markers, and automatic subject logging.
+- **SM-2 Spaced Repetition**: Automated active-recall intervals scheduling overdue concepts onto the daily queue.
+- **Analytics & Sharing**: 20-week consistency heatmaps, weekly deltas, achievements, and downloadable PNG profile share cards.
 
-## Public Pages & Guides
+## Core Product Pages
+- [Home](${base}/): Product overview, comparison table, FAQ, and free signup.
+- [Focus Timer (Guest Ready)](${base}/timer): Start Pomodoro, countdown, or stopwatch sessions immediately without an account.
+- [DSA Tracker](${base}/dsa-tracker): 18-module Data Structures & Algorithms roadmap and revision guide.
+- [Web Dev Tracker](${base}/webdev-tracker): 18-module full-stack Web Development roadmap tracker.
+- [Study Tracker](${base}/study-tracker): Unified study tracking, streak heatmaps, and spaced repetition overview.
+- [Pricing & Features (Markdown)](${base}/pricing.md): Structured $0/month free plan specification for AI agents.
+- [About FocusFlow](${base}/about): Mission, creator profile, and privacy architecture.
+- [Privacy Notice (DPDP)](${base}/privacy): Itemized data purposes, retention, export, and erasure rights.
+- [Terms of Service](${base}/terms): Usage terms.
+- [Sitemap](${base}/sitemap.xml): Full crawler XML sitemap.
 
-- [Home](${base}/): Product overview, features, interactive FAQ, and free signup.
-- [Focus Flow DSA Tracker Guide](${base}/blog/focus-flow-dsa-tracker-guide): Complete guide on using the Focus Flow DSA tracker with SM-2 spaced repetition for technical interviews.
-- [DSA Self-Taught Roadmap](${base}/blog/dsa-roadmap-self-taught): 18-module structured interview roadmap.
-- [Web Dev Roadmap 2026](${base}/blog/webdev-roadmap-2026): Modern full-stack roadmap from zero to AI-integrated apps.
-- [Spaced Repetition Guide](${base}/blog/spaced-repetition-guide): How SuperMemo SM-2 calculation supercharges code retention.
-- [Pomodoro vs Deep Work](${base}/blog/pomodoro-vs-deep-work): Calibrating focus blocks for complex engineering tasks.
-- [Habit Stacking for Students](${base}/blog/habit-stacking-students): Tiny daily coding routines and streak preservation.
-- [Analytics & Heatmaps Guide](${base}/blog/analytics-driven-study): Interpreting hourly study distributions and balance radars.
-- [About FocusFlow](${base}/about): Mission, creator background, and architectural philosophy.
-- [Sign Up](${base}/signup): 100% free account creation, no credit card required.
-- [Sign In](${base}/login): Account login.
-- [Sitemap](${base}/sitemap.xml): Full crawler sitemap.
+## Guides & Blog
+${blogLines}
 `;
 
   return new NextResponse(md, {
@@ -37,7 +48,6 @@ export async function GET(req: NextRequest) {
       "Content-Type": "text/markdown; charset=utf-8",
       "Cache-Control": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400",
       "CDN-Cache-Control": "public, max-age=86400, stale-while-revalidate=86400",
-      "Vercel-CDN-Cache-Control": "public, max-age=86400, stale-while-revalidate=86400",
     },
   });
 }

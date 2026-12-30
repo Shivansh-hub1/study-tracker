@@ -1233,6 +1233,58 @@ select.select::picker-icon {
 .land-footer a:hover {
   color: var(--notion-ink);
 }
+.land-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--notion-primary);
+  text-decoration: none;
+}
+.land-card-link:hover { text-decoration: underline; }
+:root[data-theme="focusify"] .land-card-link { color: #c7d2fe; }
+.land-compare-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--notion-hairline);
+  border-radius: 14px;
+  background: var(--notion-surface);
+  box-shadow: var(--notion-shadow-soft);
+}
+.land-compare {
+  width: 100%;
+  min-width: 600px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+.land-compare th,
+.land-compare td {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--notion-hairline);
+  color: var(--notion-ink-secondary);
+}
+.land-compare thead th {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--notion-ink-muted);
+  font-weight: 700;
+}
+.land-compare tbody th {
+  font-weight: 600;
+  color: var(--notion-ink);
+}
+.land-compare tbody tr:last-child th,
+.land-compare tbody tr:last-child td {
+  border-bottom: none;
+}
+.land-compare-best {
+  color: var(--notion-ink) !important;
+  font-weight: 600;
+}
 @media (max-width: 900px) {
   .land-links a:not(.btn-notion-primary):not(.btn-notion-utility) { display: none; }
   .land-nav { padding: 12px 18px; }

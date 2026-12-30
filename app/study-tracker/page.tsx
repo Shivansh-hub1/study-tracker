@@ -6,8 +6,8 @@ import { SITE_NAME, CANONICAL_SITE_URL, AUTHOR_INFO } from "@/lib/seo";
 
 export function generateMetadata(): Metadata {
   return {
-    title: "FocusFlow — Your Free Study Tracker & Focus Timer Online",
-    description: "FocusFlow (Your Study Tracker) is the #1 free study tracker for students and developers. Pomodoro focus timers, DSA & WebDev roadmaps, SM-2 spaced repetition revision, and progress analytics.",
+    title: "Study Tracker — Free Focus Timer, Streaks & Roadmaps",
+    description: "Free study tracker for students and developers combining Pomodoro timers, 18-module DSA & WebDev roadmaps, SM-2 spaced repetition, and 20-week heatmaps.",
     keywords: [
       "study tracker",
       "studytracker",

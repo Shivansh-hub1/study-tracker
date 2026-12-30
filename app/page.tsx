@@ -8,13 +8,24 @@ import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
-const FEATURES = [
-  { icon: Route, title: "DSA tracker & roadmap", text: "Interactive 18-module Data Structures & Algorithms tracker with LeetCode pattern milestones and progress status." },
-  { icon: Code2, title: "WebDev tracker & roadmap", text: "Complete modern full-stack web development journey from semantic HTML to TypeScript, Next.js, and production deployment." },
-  { icon: Timer, title: "Focus timer & Pomodoro", text: "Custom Pomodoro, countdown, and stopwatch timer with background mode, lap tracking, and automatic session logging." },
-  { icon: CalendarCheck, title: "SM-2 spaced revision", text: "Automated spaced repetition algorithm (SM-2) scheduling reviews right before you forget critical code patterns." },
-  { icon: BarChart3, title: "Progress analytics & heatmaps", text: "GitHub-style daily study heatmaps, time-by-hour velocity, subject distributions, and XP progression." },
-  { icon: Trophy, title: "Achievements & streaks", text: "Daily study streaks with freeze protection, 80+ unlocked achievements, and shareable progress cards." },
+const FEATURES: Array<{ icon: typeof Route; title: string; text: string; href?: string; cta?: string }> = [
+  { icon: Route, title: "DSA tracker & roadmap", text: "Interactive 18-module Data Structures & Algorithms tracker with LeetCode pattern milestones and progress status.", href: "/dsa-tracker", cta: "Explore DSA tracker" },
+  { icon: Code2, title: "WebDev tracker & roadmap", text: "Complete modern full-stack web development journey from semantic HTML to TypeScript, Next.js, and production deployment.", href: "/webdev-tracker", cta: "Explore WebDev roadmap" },
+  { icon: Timer, title: "Focus timer & Pomodoro", text: "Custom Pomodoro, countdown, and stopwatch timer with background mode, lap tracking, and automatic session logging.", href: "/timer", cta: "Open guest timer" },
+  { icon: CalendarCheck, title: "SM-2 spaced revision", text: "Automated spaced repetition algorithm (SM-2) scheduling reviews right before you forget critical code patterns.", href: "/blog/spaced-repetition-guide", cta: "How SM-2 works" },
+  { icon: BarChart3, title: "Progress analytics & heatmaps", text: "GitHub-style daily study heatmaps, time-by-hour velocity, subject distributions, and XP progression.", href: "/study-tracker", cta: "See study tracker" },
+  { icon: Trophy, title: "Achievements & streaks", text: "Daily study streaks with freeze protection, 80+ unlocked achievements, and shareable PNG progress cards." },
+];
+
+const COMPARE_ROWS = [
+  { feature: "Price & Ads", ff: "$0 forever, zero ads", sheet: "Free, manual setup", timer: "Often freemium / ads" },
+  { feature: "18-Module DSA & WebDev Roadmaps", ff: "Built-in & interactive", sheet: "Static checkboxes", timer: "Not included" },
+  { feature: "Pomodoro / Countdown / Stopwatch", ff: "Integrated & auto-logs", sheet: "Separate app needed", timer: "Included" },
+  { feature: "SM-2 Spaced Repetition Queue", ff: "Automatic due queue", sheet: "Manual formulas", timer: "Not included" },
+  { feature: "20-Week Consistency Heatmap", ff: "Automatic + PNG share", sheet: "Manual chart setup", timer: "Basic or paid" },
+  { feature: "Guest Mode (No Signup)", ff: "Yes (/timer)", sheet: "Account required", timer: "Usually yes" },
+  { feature: "Offline PWA Sync + Cloud Backup", ff: "Yes (Turso + PWA)", sheet: "Varies", timer: "Limited" },
+  { feature: "Optional TOTP 2FA & DPDP Erasure", ff: "Built-in", sheet: "Host-dependent", timer: "Rare" },
 ];
 
 const STEPS = [
@@ -77,15 +88,6 @@ function jsonLdFor(features: typeof FEATURES, faqs: typeof FAQS) {
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": "WebSite",
-        "@id": `${CANONICAL_SITE_URL}/#website`,
-        url: `${CANONICAL_SITE_URL}/`,
-        name: SITE_NAME,
-        alternateName: SITE_ALTERNATE_NAMES,
-        description: SITE_DESCRIPTION,
-        potentialAction: { "@type": "SearchAction", target: { "@type": "EntryPoint", urlTemplate: `${CANONICAL_SITE_URL}/search?q={search_term_string}` }, "query-input": "required name=search_term_string" },
-      },
-      {
         "@type": "SoftwareApplication",
         "@id": `${CANONICAL_SITE_URL}/#app`,
         name: SITE_NAME,
@@ -93,11 +95,15 @@ function jsonLdFor(features: typeof FEATURES, faqs: typeof FAQS) {
         url: `${CANONICAL_SITE_URL}/`,
         applicationCategory: "EducationalApplication, DeveloperApplication, ProductivityApplication",
         operatingSystem: "Web, All",
+        isAccessibleForFree: true,
+        inLanguage: "en",
         description: SITE_DESCRIPTION,
         keywords: SITE_KEYWORDS.join(", "),
+        publisher: { "@id": `${CANONICAL_SITE_URL}/#organization` },
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
         featureList: features.map((f) => f.title).join(", "),
       },
+      // Matches visible FAQ accordion below for AI extraction & third-party parsers.
       {
         "@type": "FAQPage",
         "@id": `${CANONICAL_SITE_URL}/#faq`,
@@ -247,8 +253,40 @@ export default async function Home() {
                   <span className="land-ico"><f.icon size={20} /></span>
                   <h3>{f.title}</h3>
                   <p>{f.text}</p>
+                  {f.href && (
+                    <Link href={f.href} className="land-card-link">
+                      {f.cta} <ArrowRight size={13} />
+                    </Link>
+                  )}
                 </article>
               ))}
+            </div>
+          </section>
+
+          <section id="compare" className="land-section" aria-labelledby="compare-h">
+            <h2 id="compare-h">FocusFlow vs. spreadsheets &amp; basic timers</h2>
+            <p className="land-sec-sub">Direct factual comparison of what comes built in with no paid tier.</p>
+            <div className="land-compare-wrap">
+              <table className="land-compare">
+                <thead>
+                  <tr>
+                    <th scope="col">Capability</th>
+                    <th scope="col">FocusFlow</th>
+                    <th scope="col">Static Spreadsheet</th>
+                    <th scope="col">Basic Timer App</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARE_ROWS.map((row) => (
+                    <tr key={row.feature}>
+                      <th scope="row">{row.feature}</th>
+                      <td className="land-compare-best">{row.ff}</td>
+                      <td>{row.sheet}</td>
+                      <td>{row.timer}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
 
@@ -293,10 +331,15 @@ export default async function Home() {
         <footer className="land-footer">
           <p><strong>Focus<span className="land-logo-flow">Flow</span> (Focus Flow)</strong> — Free DSA Tracker &amp; Deep-Focus Study Workspace.</p>
           <nav aria-label="Footer">
+            <Link href="/dsa-tracker">DSA Tracker</Link>
+            <Link href="/webdev-tracker">WebDev Tracker</Link>
+            <Link href="/study-tracker">Study Tracker</Link>
+            <Link href="/timer">Focus Timer</Link>
             <Link href="/about">About</Link>
+            <Link href="/blog">Blog</Link>
+            <Link href="/pricing.md">Pricing</Link>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
-            <Link href="/blog">Blog</Link>
             <Link href="/signup">Create account</Link>
             <Link href="/login">Sign in</Link>
           </nav>

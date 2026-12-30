@@ -42,7 +42,7 @@ const ABOUT_FAQS = [
   },
   {
     q: "How does FocusFlow keep user data private?",
-    a: "Your study history and timer sessions are stored locally in your browser SQLite database. No third-party trackers, telemetry, or advertising pixels exist in the codebase."
+    a: "Your study history and timer sessions are synced to your authenticated Turso (libSQL) cloud database with offline PWA caching. Zero ads, zero third-party ad pixels, optional TOTP 2FA login, and full DPDP Act 2023 export and self-service erasure controls."
   }
 ];
 
@@ -62,6 +62,7 @@ const jsonLd = {
       name: AUTHOR_INFO.name,
       jobTitle: AUTHOR_INFO.role,
       url: AUTHOR_INFO.url,
+      sameAs: [AUTHOR_INFO.url],
       description: AUTHOR_INFO.bio,
     },
     {
