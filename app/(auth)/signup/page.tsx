@@ -2,14 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { GraduationCap, UserPlus } from "lucide-react";
 import { FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
-
-const FirebasePhoneOtp = dynamic(() => import("@/components/FirebasePhoneOtp"), { ssr: false });
 
 export default function SignupPage() {
   const router = useRouter();
@@ -22,39 +19,6 @@ export default function SignupPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nextUrl, setNextUrl] = useState<string | null>(null);
-  const [otpConfigured, setOtpConfigured] = useState(false);
-  const [adminOtpMode, setAdminOtpMode] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/auth/phone/config")
-      .then((r) => r.json())
-      .then((j) => setOtpConfigured(!!j?.configured))
-      .catch(() => {});
-  }, []);
-
-  const finishAdminOtpSignup = async (idToken: string) => {
-    if (!dpdpConsent) {
-      setErr("Please accept the standalone DPDP Privacy Notice to create an account.");
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    const res = await fetch("/api/auth/phone/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken, mode: "signup", name, dpdpConsent }),
-    });
-    const j = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) {
-      setErr(j.error || "Admin phone OTP sign-up failed");
-      return;
-    }
-    toast("Admin account ready!", "success");
-    const dest = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/dashboard";
-    router.push(dest);
-    router.refresh();
-  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -112,32 +76,6 @@ export default function SignupPage() {
         <div className="card">
           <FieldError msg={err} />
 
-          {adminOtpMode ? (
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
-              <p style={{ fontSize: 13, color: "var(--muted)", margin: 0, lineHeight: 1.55 }}>
-                Restricted to allowlisted admin phone numbers (<code>ADMIN_PHONE_ALLOWLIST</code>).
-              </p>
-              <div className="field" style={{ margin: 0 }}>
-                <label className="label">Name</label>
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Admin" autoComplete="name" />
-              </div>
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: "var(--text)", cursor: "pointer" }}>
-                <input type="checkbox" checked={dpdpConsent} onChange={(e) => setDpdpConsent(e.target.checked)} style={{ marginTop: 3 }} />
-                <span>I agree to the <Link href="/privacy" target="_blank" style={{ color: "var(--accent)", fontWeight: 600 }}>DPDP Privacy Notice</Link> (required).</span>
-              </label>
-              <FirebasePhoneOtp
-                buttonLabel="Send OTP"
-                verifyLabel="Verify & create admin"
-                disabled={busy || !dpdpConsent}
-                onVerified={finishAdminOtpSignup}
-                onError={(m) => setErr(m)}
-              />
-              <button type="button" className="btn btn-block" onClick={() => { setAdminOtpMode(false); setErr(null); }}>
-                Back to email sign-up
-              </button>
-            </div>
-          ) : (
-            <>
           <GoogleAuthButton mode="signup" nextUrl={nextUrl} />
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0", color: "var(--muted)", fontSize: 12 }}>
@@ -179,24 +117,11 @@ export default function SignupPage() {
               Create account
             </button>
           </form>
-          {otpConfigured && (
-            <p style={{ textAlign: "center", fontSize: 12.5, marginTop: 10 }}>
-              <button
-                type="button"
-                onClick={() => { setAdminOtpMode(true); setErr(null); }}
-                style={{ background: "none", border: "none", padding: 0, color: "var(--accent)", fontWeight: 600, cursor: "pointer", fontSize: 12.5 }}
-              >
-                Admin? Sign up with phone OTP
-              </button>
-            </p>
-          )}
           <hr className="divider" />
           <p style={{ textAlign: "center", fontSize: 13.5, color: "var(--muted)" }}>
             Already have an account?{" "}
             <Link href="/login" style={{ color: "var(--accent)", fontWeight: 600 }}>Sign in</Link>
           </p>
-            </>
-          )}
         </div>
       </div>
     </div>

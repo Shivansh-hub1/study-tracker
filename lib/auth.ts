@@ -28,8 +28,6 @@ export type AuthUser = {
   username?: string | null;
   emailsOptOut?: boolean;
   totpEnabled?: boolean;
-  phone?: string | null;
-  phoneVerifiedAt?: string | null;
 };
 
 export function totpKeyMaterial(): string {
@@ -117,14 +115,14 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   const sid = session.sid;
   const db = await getDb();
   const user = (await db.get(
-    `SELECT u.id, u.name, u.email, u.role, u.last_active_at, u.pfp, u.username, u.emails_opt_out, u.totp_enabled, u.phone, u.phone_verified_at, u.token_version
+    `SELECT u.id, u.name, u.email, u.role, u.last_active_at, u.pfp, u.username, u.emails_opt_out, u.totp_enabled, u.token_version
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ?`,
     sid,
     session.uid,
     new Date().toISOString()
-  )) as (AuthUser & { last_active_at: string | null; emails_opt_out?: number; totp_enabled?: number; phone?: string | null; phone_verified_at?: string | null; token_version?: number }) | undefined;
+  )) as (AuthUser & { last_active_at: string | null; emails_opt_out?: number; totp_enabled?: number; token_version?: number }) | undefined;
   if (!user) return null;
   if (session.tv !== Number(user.token_version ?? 0)) return null;
   const stale = !user.last_active_at || Date.now() - new Date(user.last_active_at).getTime() > 15 * 60 * 1000;
@@ -140,8 +138,6 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     username: user.username ?? null,
     emailsOptOut: !!user.emails_opt_out,
     totpEnabled: !!user.totp_enabled,
-    phone: user.phone ?? null,
-    phoneVerifiedAt: user.phone_verified_at ?? null,
   };
 }
 

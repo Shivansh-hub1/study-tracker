@@ -1,16 +1,13 @@
 "use client";
 
 import { playSound } from "@/lib/sounds";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { GraduationCap, LogIn, ShieldCheck, Smartphone } from "lucide-react";
+import { GraduationCap, LogIn } from "lucide-react";
 import { FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
-
-const FirebasePhoneOtp = dynamic(() => import("@/components/FirebasePhoneOtp"), { ssr: false });
 
 export default function LoginPage() {
   const router = useRouter();
@@ -23,64 +20,6 @@ export default function LoginPage() {
   const [need2fa, setNeed2fa] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState("");
-  const [otpConfigured, setOtpConfigured] = useState(false);
-  const [adminCheck, setAdminCheck] = useState<{
-    adminPrompt: boolean;
-    has2fa: boolean;
-    hasPhone: boolean;
-    phoneHint: string;
-    otpConfigured: boolean;
-  } | null>(null);
-  const [authMode, setAuthMode] = useState<"password" | "phone">("password");
-  const checkedEmailRef = useRef("");
-
-  useEffect(() => {
-    fetch("/api/auth/phone/config")
-      .then((r) => r.json())
-      .then((j) => setOtpConfigured(!!j?.configured))
-      .catch(() => {});
-  }, []);
-
-  const checkAdminEmail = async (rawEmail: string) => {
-    const em = rawEmail.trim().toLowerCase();
-    if (!em || !em.includes("@") || checkedEmailRef.current === em) return;
-    checkedEmailRef.current = em;
-    try {
-      const r = await fetch("/api/auth/phone/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: em }),
-      });
-      const j = await r.json().catch(() => null);
-      if (j?.adminPrompt) {
-        setAdminCheck(j);
-      } else {
-        setAdminCheck(null);
-        setAuthMode("password");
-      }
-    } catch {}
-  };
-
-  const finishPhoneLogin = async (idToken: string) => {
-    setBusy(true);
-    setErr(null);
-    const res = await fetch("/api/auth/phone/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken, mode: "login" }),
-    });
-    const j = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) {
-      setErr(j.error || "Phone OTP sign-in failed");
-      return;
-    }
-    playSound("success");
-    toast("Welcome back!", "success");
-    const dest = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/dashboard";
-    router.push(dest);
-    router.refresh();
-  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -194,27 +133,6 @@ export default function LoginPage() {
                 Back to password login
               </button>
             </form>
-          ) : authMode === "phone" ? (
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
-              <p style={{ fontSize: 13, color: "var(--muted)", margin: 0, lineHeight: 1.55 }}>
-                Admin-only sign-in via Firebase Phone OTP{adminCheck?.phoneHint ? ` (${adminCheck.phoneHint})` : ""}.
-              </p>
-              <FirebasePhoneOtp
-                buttonLabel="Send OTP"
-                verifyLabel="Verify & sign in"
-                phoneHint={adminCheck?.phoneHint}
-                disabled={busy}
-                onVerified={finishPhoneLogin}
-                onError={(m) => setErr(m)}
-              />
-              <button
-                type="button"
-                className="btn btn-block"
-                onClick={() => { setAuthMode("password"); setErr(null); }}
-              >
-                Back to Password{adminCheck?.has2fa ? " + 2FA" : ""}
-              </button>
-            </div>
           ) : (
             <>
           <GoogleAuthButton mode="signin" nextUrl={nextUrl} />
@@ -228,50 +146,8 @@ export default function LoginPage() {
           <form onSubmit={submit}>
             <div className="field">
               <label className="label">Email</label>
-              <input
-                className="input"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (adminCheck && e.target.value.trim().toLowerCase() !== checkedEmailRef.current) {
-                    setAdminCheck(null);
-                  }
-                }}
-                onBlur={() => checkAdminEmail(email)}
-                placeholder="you@example.com"
-                autoComplete="email"
-              />
+              <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
             </div>
-
-            {adminCheck?.adminPrompt && (
-              <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface-2)", marginBottom: 14, display: "grid", gap: 8 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
-                  <ShieldCheck size={14} style={{ color: "var(--accent)" }} /> Admin verification
-                </div>
-                <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.45 }}>
-                  Choose how to verify: <strong>Password + 2FA</strong> below{adminCheck.has2fa ? "" : " (enable 2FA in Settings for full protection)"}, or <strong>direct via Phone OTP</strong>.
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => setAuthMode("password")}>
-                    Password + 2FA
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!adminCheck.hasPhone || !adminCheck.otpConfigured}
-                    onClick={() => { setAuthMode("phone"); setErr(null); }}
-                  >
-                    <Smartphone size={13} /> Direct via Phone OTP
-                  </button>
-                </div>
-                {!adminCheck.hasPhone && (
-                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Link your mobile number in Settings → Account &amp; Data to enable Phone OTP.</div>
-                )}
-              </div>
-            )}
-
             <div className="field">
               <label className="label">Password</label>
               <input className="input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" />
@@ -284,17 +160,6 @@ export default function LoginPage() {
           <p style={{ textAlign: "center", fontSize: 13.5, marginTop: 10 }}>
             <Link href="/forgot" style={{ color: "var(--muted)", fontWeight: 600 }}>Forgot password?</Link>
           </p>
-          {otpConfigured && (
-            <p style={{ textAlign: "center", fontSize: 12.5, marginTop: 6 }}>
-              <button
-                type="button"
-                onClick={() => { setAuthMode("phone"); setErr(null); }}
-                style={{ background: "none", border: "none", padding: 0, color: "var(--accent)", fontWeight: 600, cursor: "pointer", fontSize: 12.5 }}
-              >
-                Admin? Sign in with phone OTP
-              </button>
-            </p>
-          )}
           <hr className="divider" />
           <p style={{ textAlign: "center", fontSize: 13.5, color: "var(--muted)" }}>
             New here?{" "}
