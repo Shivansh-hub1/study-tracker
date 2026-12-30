@@ -47,6 +47,8 @@ const SCHEMA = [
     totp_enabled INTEGER NOT NULL DEFAULT 0,
     totp_backup_hashes TEXT NOT NULL DEFAULT '[]',
     totp_last_step INTEGER NOT NULL DEFAULT -1,
+    phone TEXT,
+    phone_verified_at TEXT,
     token_version INTEGER NOT NULL DEFAULT 0,
     last_active_at TEXT,
     created_at TEXT NOT NULL
@@ -334,7 +336,7 @@ async function execAlter(db: DB, sql: string) {
 }
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 16) return;
+  if (v >= 17) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) await execAlter(db, sql);
   }
@@ -530,7 +532,16 @@ async function runMigrations(db: DB, v: number) {
     await db.run("CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at)");
     await db.run("CREATE INDEX IF NOT EXISTS idx_dpdp_grievances_status ON dpdp_grievances(status, id)");
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '16')");
+  if (v < 17) {
+    await execAlter(db, "ALTER TABLE users ADD COLUMN phone TEXT");
+    await execAlter(db, "ALTER TABLE users ADD COLUMN phone_verified_at TEXT");
+    try {
+      await db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL AND phone != ''");
+    } catch (err) {
+      console.warn("[db] Could not create unique phone index:", err);
+    }
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '17')");
 }
 
 async function migrateIfNeeded(db: DB) {
