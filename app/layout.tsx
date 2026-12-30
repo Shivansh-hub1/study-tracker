@@ -2,9 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
+import { getDb } from "@/lib/db";
+import { DEFAULT_FOCUSIFY_BG, DEFAULT_THEME_ID, normalizeFocusifyBg, normalizeThemeId } from "@/lib/themes";
 import { SITE_DESCRIPTION, SITE_KEYWORDS, SITE_NAME, SITE_ALTERNATE_NAMES, CANONICAL_SITE_URL, AUTHOR_INFO } from "@/lib/seo";
 
 export const runtime = "edge";
+export const dynamic = "force-dynamic";
 
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap", variable: "--font-space-grotesk" });
@@ -72,8 +75,19 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const base = CANONICAL_SITE_URL;
+  let defaultTheme: string = DEFAULT_THEME_ID;
+  let defaultFocusifyBg = DEFAULT_FOCUSIFY_BG;
+  try {
+    const db = await getDb();
+    const [dtRow, fbRow] = await Promise.all([
+      db.get("SELECT value FROM _meta WHERE key = 'default_theme'") as Promise<any>,
+      db.get("SELECT value FROM _meta WHERE key = 'default_focusify_bg'") as Promise<any>,
+    ]);
+    if (dtRow?.value) defaultTheme = normalizeThemeId(dtRow.value);
+    if (fbRow?.value) defaultFocusifyBg = normalizeFocusifyBg(fbRow.value);
+  } catch {}
 
   const globalJsonLd = {
     "@context": "https://schema.org",
@@ -124,13 +138,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `var t='dark',n='floating',m='full',d='comfortable';try{t=localStorage.getItem('ff_theme')||'dark';var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating'||s==='dock')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full'){m=sm;}else if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){m='reduced';}if(localStorage.getItem('ff_density')==='compact')d='compact';}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);document.documentElement.setAttribute('data-density',d);`,
+            __html: `var t=${JSON.stringify(defaultTheme)},fb=${JSON.stringify(defaultFocusifyBg)},n='floating',m='full',d='comfortable';try{var st=localStorage.getItem('ff_theme');if(st)t=st;var sf=localStorage.getItem('ff_focusify_bg');if(sf==='lake'||sf==='city'||sf==='castle')fb=sf;var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating'||s==='dock')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full'){m=sm;}else if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){m='reduced';}if(localStorage.getItem('ff_density')==='compact')d='compact';}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-focusify-bg',fb);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);document.documentElement.setAttribute('data-density',d);`,
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(globalJsonLd) }} />
       </head>
       <body>
-        <Providers>{children}</Providers>
+        <Providers defaultTheme={defaultTheme} defaultFocusifyBg={defaultFocusifyBg}>{children}</Providers>
       </body>
     </html>
   );

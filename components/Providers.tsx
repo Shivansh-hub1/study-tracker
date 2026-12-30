@@ -1,36 +1,21 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  DEFAULT_FOCUSIFY_BG,
+  DEFAULT_THEME_ID,
+  FOCUSIFY_BGS,
+  type FocusifyBg,
+  THEMES,
+  normalizeFocusifyBg,
+  normalizeThemeId,
+} from "@/lib/themes";
+
+export { THEMES, FOCUSIFY_BGS, type FocusifyBg };
 
 /* ---------------- Theme ---------------- */
-export const THEMES = [
-  { id: "light", name: "Notion Daylight", tone: "light", swatch: "linear-gradient(135deg,#f6f5f4,#0075de)" },
-  { id: "dark", name: "Notion Graphite", tone: "dark", swatch: "linear-gradient(135deg,#202020,#2e8cff)" },
-  { id: "focusify", name: "Focusify Obsidian", tone: "dark", swatch: "linear-gradient(135deg,#0b0b10 0%,#1f1c3a 42%,#4f46e5 75%,#818cf8 100%)" },
-  { id: "nebula", name: "Nebula Neon", tone: "dark", swatch: "linear-gradient(135deg,#a855f7,#fb7185)" },
-  { id: "matrix", name: "Matrix Neon", tone: "dark", swatch: "linear-gradient(135deg,#10b981,#a3e635)" },
-  { id: "cyber", name: "Cyber Neon", tone: "dark", swatch: "linear-gradient(135deg,#22d3ee,#f0abfc)" },
-  { id: "ember", name: "Ember Neon", tone: "dark", swatch: "linear-gradient(135deg,#ef4444,#fbbf24)" },
-  { id: "glass-light", name: "Frost Light", tone: "light", swatch: "linear-gradient(135deg,#c7d2fe,#f9a8d4,#a5f3fc)" },
-  { id: "glass-dark", name: "Frost Dark", tone: "dark", swatch: "linear-gradient(135deg,#4c1d95,#9d174d,#0e7490)" },
-  { id: "aurora", name: "Aurora", tone: "dark", swatch: "linear-gradient(135deg,#22d3ee,#a78bfa,#f472b6)", shop: 300 },
-  { id: "sunset", name: "Sunset", tone: "dark", swatch: "linear-gradient(135deg,#f97316,#dc2626,#7c3aed)", shop: 300 },
-  { id: "ocean", name: "Ocean", tone: "dark", swatch: "linear-gradient(135deg,#0369a1,#0e7490,#155e75)", shop: 300 },
-  { id: "forest", name: "Forest", tone: "dark", swatch: "linear-gradient(135deg,#34d399,#a3e635)", shop: 300 },
-  { id: "sakura", name: "Sakura", tone: "light", swatch: "linear-gradient(135deg,#f472b6,#db2777,#be185d)", shop: 300 },
-  { id: "dracula", name: "Dracula", tone: "dark", swatch: "linear-gradient(135deg,#bd93f9,#ff79c6,#8be9fd)", shop: 350 },
-  { id: "nord", name: "Nord", tone: "dark", swatch: "linear-gradient(135deg,#8fbcbb,#88c0d0,#81a1c1)", shop: 350 },
-  { id: "vapor", name: "Vaporwave", tone: "dark", swatch: "linear-gradient(135deg,#f472b6,#a78bfa,#22d3ee)", shop: 350 },
-  { id: "coffee", name: "Coffee", tone: "dark", swatch: "linear-gradient(135deg,#d4a373,#c08852)", shop: 300 },
-  { id: "royal", name: "Royal Gold", tone: "dark", swatch: "linear-gradient(135deg,#f5c044,#e8a317)", shop: 450 },
-  { id: "glass", name: "Glassmorphism", tone: "light", swatch: "linear-gradient(135deg,rgba(255,255,255,0.9),#818cf8,#f472b6)", shop: 500 },
-  { id: "matyou", name: "Material You", tone: "light", swatch: "linear-gradient(135deg,#6750a4,#4f378b)", shop: 500 },
-  { id: "obsidian", name: "Obsidian OLED", tone: "dark", swatch: "linear-gradient(135deg,#1d4ed8,#2563eb)", shop: 600 },
-  { id: "holo", name: "Holographic", tone: "dark", swatch: "linear-gradient(135deg,#22d3ee,#a78bfa,#f472b6,#fde68a)", shop: 750 },
-] as const;
-
 type ThemeCtx = { theme: string; setTheme: (t: string) => void };
-const ThemeContext = createContext<ThemeCtx>({ theme: "dark", setTheme: () => {} });
+const ThemeContext = createContext<ThemeCtx>({ theme: DEFAULT_THEME_ID, setTheme: () => {} });
 
 export function useTheme() {
   return useContext(ThemeContext);
@@ -60,6 +45,8 @@ function normalizeDensity(v: string | null | undefined): DensityMode {
 }
 
 type PrefsCtx = {
+  focusifyBg: FocusifyBg;
+  setFocusifyBg: (b: FocusifyBg) => void;
   navStyle: NavStyle;
   setNavStyle: (s: NavStyle) => void;
   navAutoHide: boolean;
@@ -80,6 +67,8 @@ type PrefsCtx = {
 };
 
 const PrefsContext = createContext<PrefsCtx>({
+  focusifyBg: "castle",
+  setFocusifyBg: () => {},
   navStyle: "floating",
   setNavStyle: () => {},
   navAutoHide: false,
@@ -119,8 +108,19 @@ export function useToast() {
 
 let toastId = 0;
 
-export function Providers({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState("dark");
+export function Providers({
+  children,
+  defaultTheme = DEFAULT_THEME_ID,
+  defaultFocusifyBg = DEFAULT_FOCUSIFY_BG,
+}: {
+  children: React.ReactNode;
+  defaultTheme?: string;
+  defaultFocusifyBg?: FocusifyBg;
+}) {
+  const safeDefaultTheme = normalizeThemeId(defaultTheme);
+  const safeDefaultBg = normalizeFocusifyBg(defaultFocusifyBg);
+  const [theme, setThemeState] = useState<string>(safeDefaultTheme);
+  const [focusifyBg, setFocusifyBgState] = useState<FocusifyBg>(safeDefaultBg);
   const [navStyle, setNavStyleState] = useState<NavStyle>("floating");
   const [navAutoHide, setNavAutoHideState] = useState(false);
   const [motion, setMotionState] = useState<MotionMode>("full");
@@ -132,7 +132,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    let t = "dark";
+    let t: string = safeDefaultTheme;
+    let fb: FocusifyBg = safeDefaultBg;
     let n: NavStyle = "floating";
     let ah = false;
     let m: MotionMode = "full";
@@ -142,7 +143,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     let tt = true;
     let zf = false;
     try {
-      t = localStorage.getItem("ff_theme") || "dark";
+      const storedTheme = localStorage.getItem("ff_theme");
+      if (storedTheme) t = normalizeThemeId(storedTheme);
+      const storedBg = localStorage.getItem("ff_focusify_bg");
+      if (storedBg) fb = normalizeFocusifyBg(storedBg);
       n = normalizeNavStyle(localStorage.getItem("ff_nav_style"));
       ah = localStorage.getItem("ff_nav_autohide") === "1";
       const storedMotion = localStorage.getItem("ff_motion");
@@ -155,6 +159,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       zf = localStorage.getItem("ff_zen_focus") === "1";
     } catch {}
     setThemeState(t);
+    setFocusifyBgState(fb);
     setNavStyleState(n);
     setNavAutoHideState(ah);
     setMotionState(m);
@@ -164,15 +169,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setTabTimerState(tt);
     setZenFocusState(zf);
     document.documentElement.setAttribute("data-theme", t);
+    document.documentElement.setAttribute("data-focusify-bg", fb);
     document.documentElement.setAttribute("data-nav", n);
     document.documentElement.setAttribute("data-motion", m);
     document.documentElement.setAttribute("data-density", d);
-  }, []);
+  }, [safeDefaultTheme, safeDefaultBg]);
 
   const setTheme = useCallback((t: string) => {
     setThemeState(t);
     try { localStorage.setItem("ff_theme", t); } catch {}
     document.documentElement.setAttribute("data-theme", t);
+  }, []);
+
+  const setFocusifyBg = useCallback((b: FocusifyBg) => {
+    const next = normalizeFocusifyBg(b);
+    setFocusifyBgState(next);
+    try { localStorage.setItem("ff_focusify_bg", next); } catch {}
+    document.documentElement.setAttribute("data-focusify-bg", next);
   }, []);
 
   const setNavStyle = useCallback((s: NavStyle) => {
@@ -222,7 +235,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetUiPrefs = useCallback(() => {
-    setTheme("dark");
+    setThemeState(safeDefaultTheme);
+    setFocusifyBgState(safeDefaultBg);
+    try {
+      localStorage.removeItem("ff_theme");
+      localStorage.removeItem("ff_focusify_bg");
+    } catch {}
+    document.documentElement.setAttribute("data-theme", safeDefaultTheme);
+    document.documentElement.setAttribute("data-focusify-bg", safeDefaultBg);
     setNavStyle("floating");
     setNavAutoHide(false);
     setMotion("full");
@@ -231,7 +251,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setShowDaysLeft(true);
     setTabTimer(true);
     setZenFocus(false);
-  }, [setTheme, setNavStyle, setNavAutoHide, setMotion, setDensity, setShowQuotes, setShowDaysLeft, setTabTimer, setZenFocus]);
+  }, [safeDefaultTheme, safeDefaultBg, setNavStyle, setNavAutoHide, setMotion, setDensity, setShowQuotes, setShowDaysLeft, setTabTimer, setZenFocus]);
 
   const toast = useCallback((msg: string, kind: Toast["kind"] = "info") => {
     const id = ++toastId;
@@ -242,6 +262,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const themeVal = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
   const prefsVal = useMemo(
     () => ({
+      focusifyBg, setFocusifyBg,
       navStyle, setNavStyle,
       navAutoHide, setNavAutoHide,
       motion, setMotion,
@@ -253,6 +274,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       resetUiPrefs,
     }),
     [
+      focusifyBg, setFocusifyBg,
       navStyle, setNavStyle,
       navAutoHide, setNavAutoHide,
       motion, setMotion,

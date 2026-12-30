@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 const TwoFactorCard = dynamic(() => import("@/components/TwoFactorCard"), { ssr: false });
 import { useFetch, api, bustCache, clearClientSession } from "@/lib/client";
 import { Spinner, Modal } from "@/components/ui";
-import { NAV_STYLES, THEMES, usePrefs, useTheme, useToast } from "@/components/Providers";
+import { FOCUSIFY_BGS, NAV_STYLES, THEMES, usePrefs, useTheme, useToast } from "@/components/Providers";
 import { isSoundEnabled, playSound, setSoundEnabled, soundEngine } from "@/lib/sounds";
 
 type TabId = "appearance" | "study" | "reminders" | "account";
@@ -73,6 +73,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
   const {
+    focusifyBg, setFocusifyBg,
     navStyle, setNavStyle,
     navAutoHide, setNavAutoHide,
     motion, setMotion,
@@ -797,6 +798,36 @@ export default function SettingsPage() {
                   );
                 })}
               </div>
+              {theme === "focusify" && (
+                <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+                  <div style={{ marginBottom: 10 }}>
+                    <h3 style={{ fontSize: 14, marginBottom: 3 }}>Glass Backdrop</h3>
+                    <p style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                      Full-screen atmospheric scene behind the frosted glass UI.
+                    </p>
+                  </div>
+                  <div className="theme-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))" }}>
+                    {FOCUSIFY_BGS.map((bg) => {
+                      const active = focusifyBg === bg.id;
+                      return (
+                        <button
+                          key={bg.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => { playSound("click"); setFocusifyBg(bg.id); }}
+                          className={`theme-card ${active ? "active" : ""}`}
+                        >
+                          <div className="theme-swatch" style={{ height: "auto", aspectRatio: "16 / 9", position: "relative", overflow: "hidden", background: "#0b0b10" }}>
+                            <img src={bg.src} alt={bg.name} width={320} height={180} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                            {active && <span className="theme-check-pill" style={{ position: "absolute" }}><Check size={15} strokeWidth={3} /></span>}
+                          </div>
+                          <div className="theme-label">{bg.name}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -100,6 +100,8 @@ export async function middleware(req: NextRequest) {
     pathname === "/offline" ||
     pathname === "/google-site-verification.html" ||
     pathname.startsWith("/_next") ||
+    pathname.startsWith("/themes/") ||
+    pathname.startsWith("/og-image") ||
     pathname.startsWith("/favicon") ||
     pathname.startsWith("/robots.txt") ||
     pathname.startsWith("/llms.txt") ||

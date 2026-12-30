@@ -9,7 +9,7 @@ import {
 import { useFetch, api } from "@/lib/client";
 import { fmtMinutes, timeAgo, prettyDate, prettyDT } from "@/lib/utils";
 import { Modal, EmptyState, Spinner, Stat, CardSkeleton, Dot, FieldError } from "@/components/ui";
-import { useToast } from "@/components/Providers";
+import { useToast, THEMES, FOCUSIFY_BGS } from "@/components/Providers";
 import { playSound } from "@/lib/sounds";
 import { bustCache } from "@/lib/client";
 
@@ -77,6 +77,17 @@ export default function AdminPage() {
       reloadLogs();
     } catch (e: any) {
       toast(e.message || "Failed to update flag", "error");
+    }
+  };
+
+  const setDefaultAppearance = async (patch: { defaultTheme?: string; defaultFocusifyBg?: string }) => {
+    try {
+      await api("/api/admin/settings", { method: "POST", body: JSON.stringify(patch) });
+      toast("Default app theme updated for new visitors (users can still override in Settings)", "success");
+      reloadFlags();
+      reloadLogs();
+    } catch (e: any) {
+      toast(e.message || "Failed to update default theme", "error");
     }
   };
 
@@ -325,6 +336,44 @@ export default function AdminPage() {
                 </button>
               );
             })}
+          </div>
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 3 }}>Default App Theme</div>
+              <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                Shown to first-time visitors &amp; anyone who hasn&apos;t picked a personal theme in Settings.
+              </div>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+              <select
+                aria-label="Default app theme"
+                className="select"
+                style={{ minWidth: 200, flex: "1 1 200px" }}
+                value={flagsData?.defaultTheme || "dark"}
+                onChange={(e) => setDefaultAppearance({ defaultTheme: e.target.value })}
+              >
+                {THEMES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.tone})
+                  </option>
+                ))}
+              </select>
+              {(flagsData?.defaultTheme || "dark") === "focusify" && (
+                <select
+                  aria-label="Default Focusify glass backdrop"
+                  className="select"
+                  style={{ minWidth: 180, flex: "1 1 180px" }}
+                  value={flagsData?.defaultFocusifyBg || "castle"}
+                  onChange={(e) => setDefaultAppearance({ defaultFocusifyBg: e.target.value })}
+                >
+                  {FOCUSIFY_BGS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      Backdrop: {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
         </div>
 

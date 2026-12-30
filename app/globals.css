@@ -2546,42 +2546,63 @@ html[data-zen-active="1"] .pet-wrap { display: none; }
 .cmdk-item-hint { font-size: 11px; color: var(--muted); flex-shrink: 0; }
 .cmdk-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 
-/* ============ FOCUSIFY OBSIDIAN THEME (inspired by focusify.com) ============ */
+/* ============ FOCUSIFY OBSIDIAN GLASS THEME (inspired by focusify.com) ============ */
 :root[data-theme="focusify"] {
   --bg: #0b0b10;
-  --bg-grad:
-    radial-gradient(ellipse 80% 50% at 50% -12%, rgba(99, 102, 241, 0.16), transparent 68%),
-    radial-gradient(ellipse 50% 40% at 92% 100%, rgba(79, 70, 229, 0.08), transparent 65%),
-    #0b0b10;
+  --focusify-bg-img: url("/themes/focusify-castle.webp");
+  --bg-grad: #0b0b10;
   --surface: #111119;
   --surface-2: #171722;
-  --border: rgba(255, 255, 255, 0.085);
-  --hairline: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.14);
+  --hairline: rgba(255, 255, 255, 0.1);
   --text: #ffffff;
-  --text-secondary: #e2e2ea;
-  --muted: rgba(255, 255, 255, 0.64);
-  --faint: rgba(255, 255, 255, 0.44);
-  --accent: #818cf8;
+  --text-secondary: #ececf4;
+  --muted: rgba(255, 255, 255, 0.72);
+  --faint: rgba(255, 255, 255, 0.52);
+  --accent: #a5b4fc;
   --accent-active: #5b52f0;
   --accent-2: #6366f1;
-  --accent-soft: rgba(99, 102, 241, 0.16);
+  --accent-soft: rgba(99, 102, 241, 0.22);
   --accent-grad: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
   --on-accent: #ffffff;
-  --glow: 0 5px 18px rgba(79, 70, 229, 0.36);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.42);
-  --ring: rgba(129, 140, 248, 0.45);
-  --chart-grid: rgba(255, 255, 255, 0.06);
+  --glow: 0 6px 22px rgba(79, 70, 229, 0.45);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 36px rgba(0, 0, 0, 0.38);
+  --ring: rgba(165, 180, 252, 0.5);
+  --chart-grid: rgba(255, 255, 255, 0.08);
   --success: #34d399;
   --danger: #f87171;
   --warn: #fbbf24;
   color-scheme: dark;
 }
+:root[data-theme="focusify"][data-focusify-bg="lake"] { --focusify-bg-img: url("/themes/focusify-lake.webp"); }
+:root[data-theme="focusify"][data-focusify-bg="city"] { --focusify-bg-img: url("/themes/focusify-city.webp"); }
 :root[data-theme="focusify"] ::selection { background: #4f46e5; color: #ffffff; }
-:root[data-theme="focusify"] :focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+:root[data-theme="focusify"] :focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
 
-:root[data-theme="focusify"] .app-shell {
-  background: var(--bg-grad);
-  background-attachment: fixed;
+/* Fixed scenic backdrop layer (iOS-safe, never breaks backdrop-filter blur) */
+:root[data-theme="focusify"] .app-shell,
+:root[data-theme="focusify"] .auth-wrap,
+:root[data-theme="focusify"] .land {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+:root[data-theme="focusify"] .app-shell::before,
+:root[data-theme="focusify"] .auth-wrap::before,
+:root[data-theme="focusify"] .land::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.18), transparent 68%),
+    linear-gradient(180deg, rgba(8, 10, 20, 0.34) 0%, rgba(8, 10, 22, 0.48) 55%, rgba(6, 7, 16, 0.68) 100%),
+    var(--focusify-bg-img);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transform: translateZ(0);
 }
 
 /* Space Grotesk display + tabular timer numerals paired with Inter body */
@@ -2596,149 +2617,190 @@ html[data-zen-active="1"] .pet-wrap { display: none; }
   -webkit-background-clip: border-box !important;
   background-clip: border-box !important;
   color: #ffffff !important;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.48);
 }
 :root[data-theme="focusify"] .topbar h1 {
   font-family: var(--font-space-grotesk), "Space Grotesk", var(--font-inter), sans-serif;
   letter-spacing: -0.03em;
+  text-shadow: 0 1px 16px rgba(0, 0, 0, 0.45);
 }
 
-/* Translucent hairline bento cards */
+/* Translucent blurry frosted glass cards */
 :root[data-theme="focusify"] .card {
-  background: rgba(255, 255, 255, 0.028);
-  border-color: rgba(255, 255, 255, 0.085);
-  border-radius: 16px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 28px rgba(0, 0, 0, 0.32);
+  background: rgba(11, 13, 25, 0.38);
+  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 36px rgba(0, 0, 0, 0.36);
 }
 :root[data-theme="focusify"] .card:hover {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(129, 140, 248, 0.36);
+  background: rgba(13, 15, 29, 0.46);
+  border-color: rgba(165, 180, 252, 0.4);
+}
+/* Airier frosted stage behind the timer ring so the scenic picture breathes through */
+:root[data-theme="focusify"] .timer-hero.card {
+  background: rgba(10, 12, 24, 0.22);
+  border-color: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(7px) saturate(140%);
+  -webkit-backdrop-filter: blur(7px) saturate(140%);
+}
+/* Prevent muddy double-blur inside nested cards */
+:root[data-theme="focusify"] .card .card {
+  background: rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 :root[data-theme="focusify"] .topbar {
-  border-bottom-color: rgba(255, 255, 255, 0.06);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+:root[data-theme="focusify"] .theme-card {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="focusify"] .theme-card:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(165, 180, 252, 0.48);
 }
 
-/* Frosted obsidian chrome: dock, popovers, sidebar, menus, modals, toasts */
+/* Frosted glass chrome: dock, popovers, sidebar, menus, modals, toasts */
 :root[data-theme="focusify"] .sidebar {
-  background: rgba(10, 11, 16, 0.82);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: rgba(10, 12, 22, 0.44);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
 }
 :root[data-theme="focusify"] .fnav-pill,
 :root[data-theme="focusify"] .fnav-pop[popover],
-:root[data-theme="focusify"] .modal,
 :root[data-theme="focusify"] .menu,
 :root[data-theme="focusify"] .toast {
-  background: rgba(10, 11, 16, 0.82);
-  border-color: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  background: rgba(10, 12, 22, 0.46);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 32px rgba(0, 0, 0, 0.42);
 }
-:root[data-theme="focusify"] .modal { border-radius: 20px; }
+:root[data-theme="focusify"] .modal {
+  background: rgba(10, 12, 24, 0.68);
+  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 52px rgba(0, 0, 0, 0.52);
+}
 :root[data-theme="focusify"] .modal-overlay {
-  background: rgba(5, 6, 12, 0.68);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(5, 6, 14, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 :root[data-theme="focusify"] .snav.active,
 :root[data-theme="focusify"] .fnav-link.active,
 :root[data-theme="focusify"] .fnav-link[aria-current="page"],
 :root[data-theme="focusify"] .fnav-pop-link.active,
 :root[data-theme="focusify"] .fnav-pop-link[aria-current="page"] {
-  background: rgba(99, 102, 241, 0.16);
-  color: #c7d2fe;
-  border-color: rgba(129, 140, 248, 0.3);
+  background: rgba(99, 102, 241, 0.24);
+  color: #e0e7ff;
+  border-color: rgba(165, 180, 252, 0.36);
 }
 :root[data-theme="focusify"] .fnav-logo,
 :root[data-theme="focusify"] .sbrand .logo {
   background: #4f46e5;
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
-/* Specular indigo-600 primary button + hairline ghost/secondary controls */
+/* Specular indigo-600 primary button + frosted secondary controls */
 :root[data-theme="focusify"] .btn {
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 :root[data-theme="focusify"] .btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 :root[data-theme="focusify"] .btn-ghost {
   background: transparent;
   border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 :root[data-theme="focusify"] .btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.09);
   border-color: transparent;
 }
 :root[data-theme="focusify"] .btn-primary,
 :root[data-theme="focusify"] .timer-tab.active {
   background: #4f46e5;
-  border-color: rgba(165, 180, 252, 0.28);
+  border-color: rgba(165, 180, 252, 0.34);
   color: #ffffff;
-  box-shadow: 0 5px 16px rgba(79, 70, 229, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 :root[data-theme="focusify"] .btn-primary:hover {
   background: #5b52f0;
-  border-color: rgba(165, 180, 252, 0.42);
+  border-color: rgba(165, 180, 252, 0.48);
   color: #ffffff;
   filter: none;
 }
 :root[data-theme="focusify"] .iconbtn {
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(12, 14, 26, 0.38);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 :root[data-theme="focusify"] .iconbtn:hover {
-  color: #c7d2fe;
-  border-color: rgba(129, 140, 248, 0.45);
-  background: rgba(99, 102, 241, 0.12);
+  color: #e0e7ff;
+  border-color: rgba(165, 180, 252, 0.5);
+  background: rgba(99, 102, 241, 0.22);
 }
 
 /* Segmented timer tabs, pills, badges & chips */
 :root[data-theme="focusify"] .timer-tabs {
-  background: rgba(10, 11, 16, 0.72);
-  border-color: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(10, 12, 22, 0.4);
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 :root[data-theme="focusify"] .badge {
-  background: rgba(99, 102, 241, 0.16);
-  color: #a5b4fc;
-  border: 1px solid rgba(129, 140, 248, 0.22);
+  background: rgba(79, 70, 229, 0.24);
+  color: #e0e7ff;
+  border: 1px solid rgba(165, 180, 252, 0.28);
 }
 :root[data-theme="focusify"] .chip {
-  background: rgba(255, 255, 255, 0.035);
-  border-color: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.86);
+  background: rgba(12, 14, 26, 0.38);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 :root[data-theme="focusify"] .chip.on {
-  background: rgba(99, 102, 241, 0.18);
-  border-color: rgba(129, 140, 248, 0.45);
-  color: #c7d2fe;
-  box-shadow: 0 0 12px -3px rgba(99, 102, 241, 0.55);
+  background: rgba(99, 102, 241, 0.26);
+  border-color: rgba(165, 180, 252, 0.5);
+  color: #eef2ff;
+  box-shadow: 0 0 14px -3px rgba(99, 102, 241, 0.6);
 }
 
 /* Inputs & selects (keep background-color separate so select chevrons stay intact) */
 :root[data-theme="focusify"] .input,
 :root[data-theme="focusify"] .select,
 :root[data-theme="focusify"] textarea.input {
-  background-color: rgba(255, 255, 255, 0.035);
-  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(10, 12, 24, 0.46);
+  border-color: rgba(255, 255, 255, 0.16);
   border-radius: 12px;
   color: #f4f4f8;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 :root[data-theme="focusify"] .input:focus,
 :root[data-theme="focusify"] .select:focus,
 :root[data-theme="focusify"] textarea.input:focus {
-  border-color: #818cf8;
-  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.28);
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.32);
 }
 :root[data-theme="focusify"] .select option,
 :root[data-theme="focusify"] select.input option {
@@ -2746,25 +2808,32 @@ html[data-zen-active="1"] .pet-wrap { display: none; }
   color: #f4f4f8;
 }
 
-/* Landing page token mapping when Focusify Obsidian is active */
+/* Landing page token mapping with translucent frosted nav & panels */
 :root[data-theme="focusify"] .land {
-  --notion-canvas: #0b0b10;
-  --notion-canvas-soft: #0b0b10;
-  --notion-surface: #12121b;
+  --notion-canvas: rgba(10, 12, 24, 0.46);
+  --notion-canvas-soft: transparent;
+  --notion-surface: rgba(12, 14, 26, 0.42);
   --notion-ink: #ffffff;
-  --notion-ink-secondary: #e2e2ea;
-  --notion-ink-muted: rgba(255, 255, 255, 0.64);
-  --notion-ink-faint: rgba(255, 255, 255, 0.44);
-  --notion-hairline: rgba(255, 255, 255, 0.085);
+  --notion-ink-secondary: #ececf4;
+  --notion-ink-muted: rgba(255, 255, 255, 0.72);
+  --notion-ink-faint: rgba(255, 255, 255, 0.5);
+  --notion-hairline: rgba(255, 255, 255, 0.14);
   --notion-primary: #4f46e5;
   --notion-primary-active: #5b52f0;
-  --notion-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
-  --notion-shadow-elevated: 0 10px 30px rgba(0, 0, 0, 0.5);
-  background: var(--bg-grad);
-  background-attachment: fixed;
+  --notion-shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.36);
+  --notion-shadow-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 16px 40px rgba(0, 0, 0, 0.48);
+}
+:root[data-theme="focusify"] .land-nav {
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+}
+:root[data-theme="focusify"] .land-logo-flow,
+:root[data-theme="focusify"] .land-hero-accent {
+  color: #c7d2fe;
+  text-shadow: 0 2px 22px rgba(79, 70, 229, 0.55);
 }
 
-/* Respect reduced-motion & avoid extra blur cost on very low-motion pref */
+/* Respect reduced-motion */
 :root[data-motion="reduced"][data-theme="focusify"] .card,
 :root[data-motion="reduced"][data-theme="focusify"] .btn-primary {
   transition: none;

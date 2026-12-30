@@ -9,7 +9,7 @@ if (self.location.hostname !== "shivanshdev.qzz.io" && self.location.hostname.en
     );
   });
 } else {
-  const CACHE_NAME = "focusflow-v12";
+  const CACHE_NAME = "focusflow-v13";
   const PUBLIC_PRECACHE = [
     "/",
     "/timer",
@@ -174,7 +174,7 @@ if (self.location.hostname !== "shivanshdev.qzz.io" && self.location.hostname.en
 
     try {
       const response = await fetch(request);
-      if (response.ok) {
+      if (response.ok && !response.redirected) {
         const cache = await caches.open(CACHE_NAME);
         cache.put(request, response.clone());
       }
