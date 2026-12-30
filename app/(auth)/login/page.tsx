@@ -1,10 +1,10 @@
 "use client";
 
 import { playSound } from "@/lib/sounds";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { GraduationCap, LogIn } from "lucide-react";
+import { GraduationCap, LogIn, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
@@ -20,6 +20,74 @@ export default function LoginPage() {
   const [need2fa, setNeed2fa] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState("");
+  const [adminCheck, setAdminCheck] = useState<{
+    adminPrompt: boolean;
+    has2fa: boolean;
+    hasPhone: boolean;
+    phoneHint: string;
+    emailConfigured: boolean;
+  } | null>(null);
+  const [adminOtpChannel, setAdminOtpChannel] = useState<"email" | "sms" | null>(null);
+  const [adminOtpHint, setAdminOtpHint] = useState("");
+  const checkedEmailRef = useRef("");
+
+  const checkAdminEmail = async (rawEmail: string) => {
+    const em = rawEmail.trim().toLowerCase();
+    if (!em || !em.includes("@") || checkedEmailRef.current === em) return;
+    checkedEmailRef.current = em;
+    try {
+      const r = await fetch("/api/auth/admin-otp/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: em }),
+      });
+      const j = await r.json().catch(() => null);
+      setAdminCheck(j?.adminPrompt ? j : null);
+    } catch {}
+  };
+
+  const sendAdminOtp = async (channel: "email" | "sms") => {
+    setBusy(true);
+    setErr(null);
+    const res = await fetch("/api/auth/admin-otp/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel, purpose: "login", email }),
+    });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setErr(j.error || `Could not send ${channel.toUpperCase()} OTP`);
+      return;
+    }
+    setAdminOtpChannel(channel);
+    setAdminOtpHint(j.hint || "");
+    setOtpCode("");
+    toast(channel === "email" ? "Admin OTP sent to your email" : "Admin OTP sent via Textbelt SMS", "success");
+  };
+
+  const submitAdminOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminOtpChannel) return;
+    setBusy(true);
+    setErr(null);
+    const res = await fetch("/api/auth/admin-otp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: adminOtpChannel, purpose: "login", email, code: otpCode }),
+    });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setErr(j.error || "Invalid OTP code");
+      return;
+    }
+    playSound("success");
+    toast("Welcome back!", "success");
+    const dest = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/dashboard";
+    router.push(dest);
+    router.refresh();
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -133,6 +201,39 @@ export default function LoginPage() {
                 Back to password login
               </button>
             </form>
+          ) : adminOtpChannel ? (
+            <form onSubmit={submitAdminOtp}>
+              <p style={{ fontSize: 13.5, color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.55 }}>
+                Enter the 6-digit admin OTP sent via {adminOtpChannel === "email" ? "Resend email" : "Textbelt SMS"}{adminOtpHint ? ` to ${adminOtpHint}` : ""}.
+              </p>
+              <div className="field">
+                <label className="label">6-digit OTP code</label>
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  pattern="[0-9\s]{6,8}"
+                  maxLength={8}
+                  required
+                  autoFocus
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="123456"
+                  autoComplete="one-time-code"
+                />
+              </div>
+              <button className="btn btn-primary btn-lg btn-block" disabled={busy} style={{ marginTop: 6 }}>
+                {busy ? <span className="spinner" style={{ borderColor: "rgba(255,255,255,.3)", borderTopColor: "#fff" }} /> : <LogIn size={17} />}
+                Verify &amp; sign in
+              </button>
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <button type="button" className="btn" style={{ flex: 1 }} disabled={busy} onClick={() => sendAdminOtp(adminOtpChannel)}>
+                  Resend
+                </button>
+                <button type="button" className="btn" style={{ flex: 1 }} onClick={() => { setAdminOtpChannel(null); setOtpCode(""); setErr(null); }}>
+                  Back
+                </button>
+              </div>
+            </form>
           ) : (
             <>
           <GoogleAuthButton mode="signin" nextUrl={nextUrl} />
@@ -146,8 +247,44 @@ export default function LoginPage() {
           <form onSubmit={submit}>
             <div className="field">
               <label className="label">Email</label>
-              <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
+              <input
+                className="input"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (adminCheck && e.target.value.trim().toLowerCase() !== checkedEmailRef.current) {
+                    setAdminCheck(null);
+                  }
+                }}
+                onBlur={() => checkAdminEmail(email)}
+                placeholder="you@example.com"
+                autoComplete="email"
+              />
             </div>
+
+            {adminCheck?.adminPrompt && (
+              <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface-2)", marginBottom: 14, display: "grid", gap: 8 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                  <ShieldCheck size={14} style={{ color: "var(--accent)" }} /> Admin verification options
+                </div>
+                <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.45 }}>
+                  Use <strong>Password{adminCheck.has2fa ? " + 2FA" : ""}</strong> below, or sign in directly with a one-time code:
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="btn btn-sm" disabled={busy || !adminCheck.emailConfigured} onClick={() => sendAdminOtp("email")}>
+                    <Mail size={13} /> Email OTP (Resend)
+                  </button>
+                  <button type="button" className="btn btn-sm" disabled={busy || !adminCheck.hasPhone} onClick={() => sendAdminOtp("sms")}>
+                    <Smartphone size={13} /> SMS OTP (Textbelt)
+                  </button>
+                </div>
+                {!adminCheck.hasPhone && (
+                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Link your mobile number in Settings → Account &amp; Data to enable SMS OTP.</div>
+                )}
+              </div>
+            )}
             <div className="field">
               <label className="label">Password</label>
               <input className="input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" />

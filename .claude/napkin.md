@@ -14,7 +14,7 @@
 3. **[2026-12-30] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline`, Edge bundles/isolates do NOT share module `Map` caches, and Workers pre-`2024-11-11` throws on `cache: "no-store"`**
    Do instead: keep `cache: "no-store"` in `lib/db.ts`/`lib/api-cache.ts` AND `"cache_option_enabled"` in `wrangler.toml`; clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and query `auth_sessions`/`_meta` feature flags directly in DB rather than per-bundle `Map` caches.
 4. **[2026-12-30] `lib/db.ts` `SCHEMA` runs before `runMigrations` and `runMigrations` skips old versions via an early-return guard**
-   Do instead: bump the early-return constant alongside `schema_v` (now `16`), put new columns in both `CREATE TABLE` and `if (v < N)`, and put indexes on pre-existing tables inside `if (v < N)` after `execAlter` (never only in `SCHEMA` if legacy DBs may lack the column).
+   Do instead: bump the early-return constant alongside `schema_v` (now `18`), put new columns in both `CREATE TABLE` and `if (v < N)`, and put indexes on pre-existing tables inside `if (v < N)` after `execAlter` (never only in `SCHEMA` if legacy DBs may lack the column).
 5. **[2026-12-30] Cloudflare Workers ignores `next.config.mjs` `headers()`**
    Do instead: attach CSP/HSTS/X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy in `middleware.ts` (`withSec()`) and CDN static-asset `Cache-Control` rules in `public/_headers`.
 

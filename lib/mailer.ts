@@ -578,3 +578,25 @@ If you didn't request this, ignore this email — your password stays unchanged.
 — FocusFlow (${host})`;
   return send(to, "Reset your FocusFlow password", html, text);
 }
+
+/* ---------- admin OTP login ---------- */
+export async function sendAdminOtp(to: string, name: string, code: string): Promise<boolean> {
+  const first = String(name || "").trim().split(/\s+/)[0] || "Admin";
+  const host = siteHost();
+  const html = layout({
+    preheader: `Your FocusFlow admin sign-in code is ${code}. Expires in 5 minutes.`,
+    eyebrow: "Admin Security",
+    heading: `Your admin OTP, ${first}`,
+    body: `<p class="ff-copy" style="margin:0 0 18px;color:#3f3f46;font-size:15px;line-height:1.65;">
+      Use this one-time verification code to sign in to your FocusFlow admin account:
+    </p>
+    <div class="ff-callout ff-rule" style="padding:18px 20px;border-radius:12px;background-color:#f4f4f5;border:1px solid #e4e4e7;text-align:center;margin:0 0 18px;">
+      <div class="ff-strong" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#09090b;">${esc(code)}</div>
+    </div>
+    <p class="ff-muted" style="margin:0;color:#52525b;font-size:13.5px;line-height:1.6;">
+      This code expires in <strong class="ff-strong" style="color:#09090b;">5 minutes</strong> and works once. Never share it with anyone.
+    </p>`,
+  });
+  const text = `Your FocusFlow admin sign-in code: ${code}\n\nThis code expires in 5 minutes and works once. If you didn't request it, ignore this email.\n\n— FocusFlow (${host})`;
+  return send(to, `${code} is your FocusFlow admin code`, html, text);
+}
