@@ -6,7 +6,7 @@ export const runtime = "edge";
 
 export async function GET() {
   const key = vapidPublicKey();
-  if (!key) return NextResponse.json({ error: "Push not configured (set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)" }, { status: 400 });
+  if (!key) return NextResponse.json({ key: null, configured: false }, { headers: { "Cache-Control": "no-store" } });
   return NextResponse.json(
     { key },
     {

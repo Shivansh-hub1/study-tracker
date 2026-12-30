@@ -201,7 +201,8 @@ export default function SettingsPage() {
         const sub = await reg.pushManager.getSubscription();
         if (sub && Notification.permission === "granted") { setPushStatus("on"); return; }
         const res = await fetch("/api/push/key");
-        setPushStatus(res.ok ? "off" : "unconfigured");
+        const j = await res.json().catch(() => ({}));
+        setPushStatus(res.ok && j?.key ? "off" : "unconfigured");
       } catch { setPushStatus("unsupported"); }
     })();
   }, []);
@@ -219,8 +220,9 @@ export default function SettingsPage() {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") { setPushStatus("denied"); toast("Notification permission was blocked", "error"); return; }
       const keyRes = await fetch("/api/push/key");
-      if (!keyRes.ok) { setPushStatus("unconfigured"); toast("Push is not configured on the server", "error"); return; }
-      const { key } = await keyRes.json();
+      const keyJson = await keyRes.json().catch(() => ({}));
+      if (!keyRes.ok || !keyJson?.key) { setPushStatus("unconfigured"); toast("Push is not configured on the server", "error"); return; }
+      const { key } = keyJson;
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {

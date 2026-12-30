@@ -111,19 +111,19 @@ export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean;
       )}
 
       {!enabled && setup && (
-        <form onSubmit={confirmEnable} style={{ display: "grid", gap: 12 }}>
-          <div style={{ padding: 12, borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+        <form onSubmit={confirmEnable} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
+          <div style={{ padding: 12, borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)", minWidth: 0 }}>
             <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Add this setup key in your authenticator app:</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <code style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 1, wordBreak: "break-all" }}>{setup.secret}</code>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+              <code style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 1, overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}>{setup.secret}</code>
               <button type="button" className="btn btn-sm" onClick={() => copy(setup.secret)}>
                 {copied ? <Check size={13} /> : <Copy size={13} />} Copy
               </button>
               <a className="btn btn-sm" href={setup.otpauthUrl}>Open app</a>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div className="field" style={{ flex: "1 1 160px", margin: 0 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", minWidth: 0 }}>
+            <div className="field" style={{ flex: "1 1 140px", minWidth: 0, margin: 0 }}>
               <label className="label">6-digit code from app</label>
               <input className="input" inputMode="numeric" pattern="[0-9\s]{6,8}" maxLength={8} required value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" autoComplete="one-time-code" />
             </div>
