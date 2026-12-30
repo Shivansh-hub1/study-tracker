@@ -1249,7 +1249,7 @@ export default function SettingsPage() {
               <hr className="divider" />
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                  <strong style={{ color: "var(--danger)" }}>Right to Erasure (Sec. 12):</strong> Permanently delete your account, study sessions, subjects, roadmaps, and expenses.
+                  <strong style={{ color: "var(--danger)" }}>Right to Erasure (Sec. 12):</strong> Deactivate your account immediately. Archived for 45 days for recovery before automatic permanent purge (ask admin for immediate purge).
                 </div>
                 <button type="button" className="btn btn-danger btn-sm" onClick={() => { setEraseText(""); setEraseOpen(true); }}>
                   <Trash2 size={14} /> Erase Account &amp; Data
@@ -1257,9 +1257,9 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <Modal open={eraseOpen} onClose={() => setEraseOpen(false)} title="Permanently erase your account?">
+            <Modal open={eraseOpen} onClose={() => setEraseOpen(false)} title="Delete your account?">
               <p style={{ fontSize: 13.5, color: "var(--muted)", lineHeight: 1.6 }}>
-                This immediately erases your account, study logs, subjects, timetables, goals, habits, expenses, and consent records. Export a backup first if needed.
+                Your account will be deactivated immediately and archived for 45 days so an admin can restore it if needed, then permanently erased automatically. Export a backup first if needed.
               </p>
               <div className="field">
                 <label className="label">Type DELETE to confirm</label>

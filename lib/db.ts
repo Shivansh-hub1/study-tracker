@@ -304,6 +304,37 @@ const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_admin_otps_user ON admin_otps(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor_user_id INTEGER,
+    actor_email TEXT,
+    target_user_id INTEGER,
+    target_email TEXT,
+    status TEXT NOT NULL DEFAULT 'ok',
+    ip TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_cat ON audit_logs(category, id)`,
+  `CREATE TABLE IF NOT EXISTS deleted_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    original_user_id INTEGER NOT NULL,
+    email TEXT NOT NULL,
+    username TEXT,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    deleted_by TEXT NOT NULL DEFAULT 'self',
+    deleted_by_email TEXT NOT NULL DEFAULT '',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    snapshot_json TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    purge_after TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deleted_users_purge ON deleted_users(purge_after)`,
 ];
 
 const globalForDb = globalThis as typeof globalThis & { __ffDbReady?: Promise<DB> | null };
@@ -348,7 +379,7 @@ async function execAlter(db: DB, sql: string) {
 }
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 18) return;
+  if (v >= 19) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) await execAlter(db, sql);
   }
@@ -566,7 +597,40 @@ async function runMigrations(db: DB, v: number) {
     )`);
     await db.run("CREATE INDEX IF NOT EXISTS idx_admin_otps_user ON admin_otps(user_id, created_at)");
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '18')");
+  if (v < 19) {
+    await db.run(`CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category TEXT NOT NULL,
+      action TEXT NOT NULL,
+      actor_user_id INTEGER,
+      actor_email TEXT,
+      target_user_id INTEGER,
+      target_email TEXT,
+      status TEXT NOT NULL DEFAULT 'ok',
+      ip TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`);
+    await db.run("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_audit_logs_cat ON audit_logs(category, id)");
+    await db.run(`CREATE TABLE IF NOT EXISTS deleted_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      original_user_id INTEGER NOT NULL,
+      email TEXT NOT NULL,
+      username TEXT,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      deleted_by TEXT NOT NULL DEFAULT 'self',
+      deleted_by_email TEXT NOT NULL DEFAULT '',
+      summary_json TEXT NOT NULL DEFAULT '{}',
+      snapshot_json TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      purge_after TEXT NOT NULL
+    )`);
+    await db.run("CREATE INDEX IF NOT EXISTS idx_deleted_users_purge ON deleted_users(purge_after)");
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '19')");
 }
 
 async function migrateIfNeeded(db: DB) {

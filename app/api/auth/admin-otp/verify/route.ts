@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { setAuthCookie, signToken, totpKeyMaterial } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { ADMIN_OTP_MAX_ATTEMPTS, verifyOtpHash } from "@/lib/admin-otp";
 import { clientIp, limit, tooMany } from "@/lib/rate-limit";
 
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "OTP expired or not found. Request a new code." }, { status: 401 });
   }
   if (Number(otpRow.attempts) >= ADMIN_OTP_MAX_ATTEMPTS) {
+    await logAudit(db, { category: "login", action: "login.email_otp.locked", actorUserId: row.id, actorEmail: em, status: "fail", ...reqMeta(req) });
     return NextResponse.json({ error: "Too many wrong attempts. Request a new OTP." }, { status: 429 });
   }
 
@@ -50,6 +52,7 @@ export async function POST(req: NextRequest) {
 
   const match = await verifyOtpHash(otpRow.code_hash, totpKeyMaterial(), row.id, cleanCode);
   if (!match) {
+    await logAudit(db, { category: "login", action: "login.email_otp.fail", actorUserId: row.id, actorEmail: em, status: "fail", ...reqMeta(req), detail: "Wrong OTP" });
     return NextResponse.json({ error: "Incorrect OTP code" }, { status: 401 });
   }
 
@@ -69,5 +72,6 @@ export async function POST(req: NextRequest) {
   ).catch(() => {});
   const token = await signToken(row.id);
   setAuthCookie(token);
+  await logAudit(db, { category: "login", action: "login.email_otp.ok", actorUserId: row.id, actorEmail: em, ...reqMeta(req) });
   return NextResponse.json({ ok: true, token });
 }

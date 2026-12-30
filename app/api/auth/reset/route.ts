@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { revokeAllSessions } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
     tokenHash, nowIso
   )) as any;
   if (!row) {
+    await logAudit(db, { category: "auth", action: "auth.password_reset.fail", status: "fail", ...reqMeta(req), detail: "Invalid or expired token" });
     return NextResponse.json({ error: "This reset link is invalid or has expired — request a new one" }, { status: 400 });
   }
   // Atomic single-use claim prevents concurrent replays of the same token.
@@ -44,5 +46,6 @@ export async function POST(req: NextRequest) {
   );
   await db.run("UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0", row.user_id);
   await revokeAllSessions(db, row.user_id);
+  await logAudit(db, { category: "auth", action: "auth.password_reset.ok", actorUserId: row.user_id, ...reqMeta(req) });
   return NextResponse.json({ ok: true });
 }

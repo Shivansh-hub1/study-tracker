@@ -14,7 +14,7 @@
 3. **[2026-12-30] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline`, Edge bundles/isolates do NOT share module `Map` caches, and Workers pre-`2024-11-11` throws on `cache: "no-store"`**
    Do instead: keep `cache: "no-store"` in `lib/db.ts`/`lib/api-cache.ts` AND `"cache_option_enabled"` in `wrangler.toml`; clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and query `auth_sessions`/`_meta` feature flags directly in DB rather than per-bundle `Map` caches.
 4. **[2026-12-30] `lib/db.ts` `SCHEMA` runs before `runMigrations` and `runMigrations` skips old versions via an early-return guard**
-   Do instead: bump the early-return constant alongside `schema_v` (now `18`), put new columns in both `CREATE TABLE` and `if (v < N)`, and put indexes on pre-existing tables inside `if (v < N)` after `execAlter` (never only in `SCHEMA` if legacy DBs may lack the column).
+   Do instead: bump the early-return constant alongside `schema_v` (now `19`), put new columns in both `CREATE TABLE` and `if (v < N)`, and put indexes on pre-existing tables inside `if (v < N)` after `execAlter` (never only in `SCHEMA` if legacy DBs may lack the column).
 5. **[2026-12-30] Cloudflare Workers ignores `next.config.mjs` `headers()`**
    Do instead: attach CSP/HSTS/X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy in `middleware.ts` (`withSec()`) and CDN static-asset `Cache-Control` rules in `public/_headers`.
 
@@ -37,8 +37,8 @@
    Do instead: bump `CACHE_NAME` on release changes, keep `lib/offline-sync.ts` shared, exclude auth pages & `?_rsc=` from SW HTML cache, and update React state optimistically when `res?._queued` without overwriting cached lists with `undefined`.
 5. **[2026-12-02] `computeStats().byType` returns `Array<{ type: string; minutes: number }>`, not a flat dictionary**
    Do instead: map `byType` by `.type` (e.g. `new Map(...)`) rather than indexing `byType[modeKey]`.
-6. **[2026-12-06] Offset-shifted `Date` values (`Date.now() + offsetMin * 60000`) break when calling `.getDate()`/`.setDate()`, and `deleteUserCascade` misses new tables**
-   Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and update `deleteUserCascade` whenever adding a SQL user table.
+6. **[2026-12-30] Offset-shifted `Date` values break `.getDate()`, and new user SQL tables miss `deleteUserCascade` / `softDeleteUser`**
+   Do instead: always use `getUTC*`/`setUTCDate` on `offsetMin`-shifted `Date` objects, never lock DPDP export/erasure behind XP, and add every new user-owned SQL table to both `deleteUserCascade` (`lib/db.ts`) and `lib/soft-delete.ts` (`SIMPLE_USER_TABLES` or parent remap).
 7. **[2026-12-08] Mobile `AbortController` / OkHttp surfaces `"Fetch request has been canceled"` on transient cancellations and awaiting `load()` after mutations fakes save failures**
    Do instead: deduplicate in-flight `GET`s with 1 safe retry on transient errors (`isTransientFetchError`), keep SWR stale cache intact on `POST`/`PATCH`/`DELETE` (`mutateSWR`), and trigger non-blocking background revalidation.
 8. **[2026-12-08] Prefilled `<input list="...">` (`<datalist>`) hides unselected presets inside modals and `background:` shorthand resets `select.select` chevrons**

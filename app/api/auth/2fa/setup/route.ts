@@ -1,13 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getDb, featureOn } from "@/lib/db";
 import { getSessionUser, totpKeyMaterial } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { buildOtpAuthUrl, encryptTotpSecret, generateTotpSecret } from "@/lib/totp";
 import { limit, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!(await limit(`2fa-setup:${user.id}`, 10, 900))) return tooMany(900);
@@ -26,6 +27,7 @@ export async function POST() {
     encrypted,
     user.id
   );
+  await logAudit(db, { category: "auth", action: "auth.2fa.setup", actorUserId: user.id, actorEmail: user.email, ...reqMeta(req) });
 
   return NextResponse.json({
     secret,

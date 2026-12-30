@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { limit, tooMany } from "@/lib/rate-limit";
 import { DPDP_NOTICE_VERSION, DPDP_PURPOSES, GRIEVANCE_OFFICER } from "@/lib/dpdp";
 
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
     `Format=${format}`,
     now
   ).catch(() => {});
+  await logAudit(db, { category: "account", action: "account.export", actorUserId: user.id, actorEmail: user.email, ...reqMeta(req), detail: `format=${format}` });
 
   const sessions = (await db.all(
     `SELECT se.id, s.name as subject, se.topic as topic, se.type, se.started_at, se.ended_at, se.duration_sec, se.notes

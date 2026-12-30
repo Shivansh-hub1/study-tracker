@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser, bustAuthUser } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { bustUser } from "@/lib/api-cache";
 import { limit, tooMany } from "@/lib/rate-limit";
 import {
@@ -24,6 +25,7 @@ async function logConsent(db: any, userId: number, action: string, scope: string
     detail.slice(0, 240),
     new Date().toISOString()
   ).catch(() => {});
+  await logAudit(db, { category: "dpdp", action: `dpdp.${scope}.${action}`, actorUserId: userId, detail });
 }
 
 export async function GET() {

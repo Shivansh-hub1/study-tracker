@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getAdminUser } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { sendPushToUser } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +69,15 @@ export async function POST(req: NextRequest) {
   }
 
   const notification = await db.get("SELECT * FROM app_notifications WHERE id = ?", info.lastInsertRowid);
+  await logAudit(db, {
+    category: "admin",
+    action: "admin.notification.sent",
+    actorUserId: admin.id,
+    actorEmail: admin.email,
+    targetUserId: targetUserId,
+    ...reqMeta(req),
+    detail: `${category}: ${title} (webPush=${webPushSent})`,
+  });
   return NextResponse.json({ notification, webPushSent }, { status: 201 });
 }
 
@@ -84,5 +94,6 @@ export async function DELETE(req: NextRequest) {
   await db.run("DELETE FROM notification_reads WHERE notification_id = ?", id);
   const info = await db.run("DELETE FROM app_notifications WHERE id = ?", id);
   if (!info.changes) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  await logAudit(db, { category: "admin", action: "admin.notification.deleted", actorUserId: admin.id, actorEmail: admin.email, ...reqMeta(req), detail: `id=${id}` });
   return NextResponse.json({ ok: true });
 }

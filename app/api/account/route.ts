@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { getDb, deleteUserCascade } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getSessionUser, bustAuthUser, clearAuthCookie, revokeAllSessions, signToken, setAuthCookie } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
+import { softDeleteUser, SOFT_DELETE_DAYS } from "@/lib/soft-delete";
 import { bustUser } from "@/lib/api-cache";
 import { limit, tooMany } from "@/lib/rate-limit";
 
@@ -70,6 +72,7 @@ export async function PATCH(req: NextRequest) {
     const row = (await db.get("SELECT password_hash FROM users WHERE id = ?", user.id)) as any;
     // compareSync/hashSync: bcryptjs async calls setImmediate, unsupported in Edge runtime.
     if (!bcrypt.compareSync(oldPw, row?.password_hash || "")) {
+      await logAudit(db, { category: "auth", action: "auth.password.fail", actorUserId: user.id, actorEmail: user.email, status: "fail", ...reqMeta(req), detail: "Wrong current password" });
       return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
     }
     if (newPw.length < 6 || newPw.length > 128) {
@@ -96,6 +99,10 @@ export async function PATCH(req: NextRequest) {
     await revokeAllSessions(db, user.id);
     nextToken = await signToken(user.id);
     setAuthCookie(nextToken);
+    await logAudit(db, { category: "auth", action: "auth.password.changed", actorUserId: user.id, actorEmail: user.email, ...reqMeta(req) });
+  } else {
+    const fields = Object.keys(body).filter((k) => ["name", "username", "pfp"].includes(k)).join(", ");
+    await logAudit(db, { category: "account", action: "account.updated", actorUserId: user.id, actorEmail: user.email, ...reqMeta(req), detail: `fields=${fields}` });
   }
   return NextResponse.json(nextToken ? { ok: true, token: nextToken } : { ok: true });
 }
@@ -118,9 +125,19 @@ export async function DELETE(req: NextRequest) {
     }
   }
 
-  await deleteUserCascade(db, user.id);
+  const archived = await softDeleteUser(db, user.id, "self", user.email);
+  await logAudit(db, {
+    category: "account",
+    action: "account.deleted.self",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    targetUserId: user.id,
+    targetEmail: user.email,
+    ...reqMeta(req),
+    detail: `Archived ${SOFT_DELETE_DAYS}d; purgeAfter=${archived?.purgeAfter || ""}`,
+  });
   bustUser(user.id);
   bustAuthUser(user.id);
   clearAuthCookie();
-  return NextResponse.json({ ok: true, erased: true });
+  return NextResponse.json({ ok: true, erased: true, retentionDays: SOFT_DELETE_DAYS });
 }

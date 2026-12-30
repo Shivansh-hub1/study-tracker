@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   Users, Eye, Pencil, Trash2, ShieldCheck, Clock, Activity, UserCheck,
   KeyRound, Search, BookOpen, Target, ListChecks, Mail, BellOff, Bell, Send,
+  RotateCcw, ScrollText, Archive, RefreshCw,
 } from "lucide-react";
 import { useFetch, api } from "@/lib/client";
 import { fmtMinutes, timeAgo, prettyDate, prettyDT } from "@/lib/utils";
@@ -15,21 +16,65 @@ import { bustCache } from "@/lib/client";
 
 export default function AdminPage() {
   const { toast } = useToast();
-  const { data, loading, error, setData } = useFetch("/api/admin/users");
+  const { data, loading, error, setData, reload: reloadUsers } = useFetch("/api/admin/users");
   const { data: notifData, reload: reloadNotifs } = useFetch("/api/admin/notifications");
   const { data: grievData, reload: reloadGriev } = useFetch("/api/admin/grievances");
   const { data: flagsData, reload: reloadFlags } = useFetch("/api/admin/settings");
   const { data: errData, reload: reloadErrors } = useFetch("/api/admin/errors");
   const { data: healthData, reload: reloadHealth } = useFetch("/api/health");
+  const { data: deletedData, reload: reloadDeleted } = useFetch("/api/admin/deleted-users");
+  const [logCat, setLogCat] = useState("all");
+  const [logQ, setLogQ] = useState("");
+  const logsUrl = `/api/admin/logs?category=${encodeURIComponent(logCat)}${logQ.trim() ? `&q=${encodeURIComponent(logQ.trim())}` : ""}`;
+  const { data: logsData, reload: reloadLogs } = useFetch(logsUrl);
   const sentNotifs: any[] = notifData?.notifications || [];
   const grievances: any[] = grievData?.grievances || [];
   const errorLogs: any[] = errData?.errors || [];
+  const deletedUsers: any[] = deletedData?.deletedUsers || [];
+  const auditLogs: any[] = logsData?.logs || [];
+  const logCounts: Record<string, number> = logsData?.counts || {};
+
+  const restoreUser = async (d: any) => {
+    try {
+      const res = await api(`/api/admin/deleted-users/${d.id}`, { method: "POST" });
+      toast(`Restored ${res.name || d.name} (${res.restoredRows} record(s))${res.usernameCleared ? " — username cleared due to conflict" : ""}`, "success");
+      reloadDeleted();
+      reloadUsers();
+      reloadLogs();
+    } catch (e: any) {
+      toast(e.message || "Restore failed", "error");
+    }
+  };
+
+  const purgeUser = async (d: any) => {
+    if (!window.confirm(`Permanently erase ${d.name} (${d.email}) from the archive? This cannot be undone.`)) return;
+    try {
+      await api(`/api/admin/deleted-users/${d.id}`, { method: "DELETE" });
+      toast(`${d.email} permanently purged`, "success");
+      reloadDeleted();
+      reloadLogs();
+    } catch (e: any) {
+      toast(e.message || "Purge failed", "error");
+    }
+  };
+
+  const clearAuditLogs = async () => {
+    if (!window.confirm("Clear all stored audit logs?")) return;
+    try {
+      await api("/api/admin/logs", { method: "DELETE" });
+      toast("Audit logs cleared", "success");
+      reloadLogs();
+    } catch (e: any) {
+      toast(e.message || "Failed to clear logs", "error");
+    }
+  };
 
   const toggleFlag = async (feature: string, nextVal: boolean) => {
     try {
       await api("/api/admin/settings", { method: "POST", body: JSON.stringify({ feature, value: nextVal }) });
       toast(`${feature} ${nextVal ? "enabled" : "disabled"}`, "success");
       reloadFlags();
+      reloadLogs();
     } catch (e: any) {
       toast(e.message || "Failed to update flag", "error");
     }
@@ -40,6 +85,7 @@ export default function AdminPage() {
       await api(id ? `/api/admin/errors?id=${id}` : "/api/admin/errors", { method: "DELETE" });
       toast(id ? "Error dismissed" : "Error log cleared", "success");
       reloadErrors();
+      reloadLogs();
     } catch (e: any) {
       toast(e.message || "Failed to clear errors", "error");
     }
@@ -164,7 +210,9 @@ export default function AdminPage() {
     setData({ users: users.filter((x: any) => x.id !== u.id) } as any);
     try {
       await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
-      toast(`${u.name} and all their data deleted`, "success");
+      toast(`${u.name} moved to Deleted Accounts (45-day recovery)`, "success");
+      reloadDeleted();
+      reloadLogs();
     } catch (e: any) {
       setData({ users: prev } as any);
       toast(e.message, "error");
@@ -606,14 +654,103 @@ export default function AdminPage() {
         </div>
       </Modal>
 
+      <div className="card">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <h2 style={{ fontSize: 15, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+            <Archive size={17} style={{ color: "var(--accent)" }} /> Deleted Accounts ({deletedUsers.length}) · {deletedData?.retentionDays || 45}-day recovery
+          </h2>
+          <button type="button" className="btn btn-sm" onClick={() => reloadDeleted()}><RefreshCw size={13} /> Refresh</button>
+        </div>
+        {deletedUsers.length === 0 ? (
+          <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>No archived deleted accounts. Deleted accounts stay recoverable here for 45 days before automatic permanent purge.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {deletedUsers.map((d: any) => (
+              <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap", padding: "10px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5, wordBreak: "break-word" }}>
+                    {d.name} <span style={{ color: "var(--muted)", fontWeight: 500 }}>({d.email})</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
+                    Deleted by <b>{d.deleted_by}</b>{d.deleted_by_email ? ` (${d.deleted_by_email})` : ""} · {timeAgo(d.deleted_at)} ·{" "}
+                    {d.summary?.sessions || 0} sessions, {d.summary?.subjects || 0} subjects, {d.summary?.expenses || 0} expenses
+                  </div>
+                  <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <span className="badge" style={{ fontSize: 10.5 }}>{d.days_left}d left before purge</span>
+                    <span className="badge" style={{ fontSize: 10.5, background: "var(--surface)", color: "var(--muted)" }}>Original #{d.original_user_id}</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => restoreUser(d)}>
+                    <RotateCcw size={13} /> Restore
+                  </button>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => purgeUser(d)}>
+                    <Trash2 size={13} /> Purge now
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <h2 style={{ fontSize: 15, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+            <ScrollText size={17} style={{ color: "var(--accent)" }} /> Audit &amp; Activity Logs ({logCounts.all || auditLogs.length})
+          </h2>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-sm" onClick={() => reloadLogs()}><RefreshCw size={13} /> Refresh</button>
+            {auditLogs.length > 0 && (
+              <button type="button" className="btn btn-sm" onClick={clearAuditLogs}>Clear logs</button>
+            )}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {["all", "login", "auth", "account", "admin", "dpdp", "system"].map((c) => (
+            <button key={c} type="button" className={`chip ${logCat === c ? "on" : ""}`} onClick={() => setLogCat(c)}>
+              {c === "all" ? "All" : c[0].toUpperCase() + c.slice(1)} ({logCounts[c] || 0})
+            </button>
+          ))}
+        </div>
+        <div style={{ position: "relative", marginBottom: 10 }}>
+          <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
+          <input className="input" style={{ paddingLeft: 32 }} value={logQ} onChange={(e) => setLogQ(e.target.value)} placeholder="Search action, email, IP, or detail…" />
+        </div>
+        {auditLogs.length === 0 ? (
+          <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>No matching audit events logged yet.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 6, maxHeight: 360, overflowY: "auto" }}>
+            {auditLogs.map((l: any) => (
+              <div key={l.id} style={{ padding: "8px 10px", borderRadius: 9, background: "var(--surface-2)", border: "1px solid var(--border)", display: "grid", gap: 2 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span className="badge" style={{ fontSize: 10 }}>{l.category}</span>
+                    <span className="badge" style={{ fontSize: 10, background: l.status === "fail" ? "rgba(235,87,87,0.16)" : "rgba(16,185,129,0.15)", color: l.status === "fail" ? "var(--danger)" : "#10b981" }}>{l.status}</span>
+                    <code style={{ fontSize: 12 }}>{l.action}</code>
+                  </div>
+                  <span style={{ fontSize: 11, color: "var(--muted)" }}>{prettyDT(l.created_at)}</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)", wordBreak: "break-word" }}>
+                  {l.actor_email || (l.actor_user_id ? `User #${l.actor_user_id}` : "system")}
+                  {l.target_email || l.target_user_id ? ` → ${l.target_email || `User #${l.target_user_id}`}` : ""}
+                  {l.ip ? ` · IP ${l.ip}` : ""}
+                  {l.detail ? ` · ${l.detail}` : ""}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* ---------- Delete modal ---------- */}
       <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} title="Delete user?">
         <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.6 }}>
-          <b style={{ color: "var(--text)" }}>{confirmDel?.name}</b> ({confirmDel?.email}) and <b>all of their data</b> — subjects, sessions, goals, timetables, settings — will be permanently deleted. This can't be undone.
+          <b style={{ color: "var(--text)" }}>{confirmDel?.name}</b> ({confirmDel?.email}) will be deactivated immediately and archived in <b>Deleted Accounts for 45 days</b> (you can restore or permanently purge anytime).
         </p>
         <div className="modal-actions">
           <button className="btn" onClick={() => setConfirmDel(null)}>Cancel</button>
-          <button className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Delete permanently</button>
+          <button className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Move to Deleted Accounts</button>
         </div>
       </Modal>
     </div>

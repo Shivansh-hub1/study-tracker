@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSessionUser, totpKeyMaterial } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { consumeBackupCode, decryptTotpSecret, verifyTotp } from "@/lib/totp";
 import { limit, tooMany } from "@/lib/rate-limit";
 
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
     "INSERT INTO dpdp_consent_logs (user_id, action, scope, detail, created_at) VALUES (?,?,?,?,?)",
     user.id, "disabled", "two_factor_auth", "TOTP 2FA disabled", new Date().toISOString()
   ).catch(() => {});
+  await logAudit(db, { category: "auth", action: "auth.2fa.disabled", actorUserId: user.id, actorEmail: user.email, ...reqMeta(req) });
 
   return NextResponse.json({ ok: true });
 }

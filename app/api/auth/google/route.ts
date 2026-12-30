@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getGoogleConfig, getGoogleRedirectUri, verifyGoogleIdToken, findOrCreateGoogleUser } from "@/lib/google-auth";
+import { getDb } from "@/lib/db";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -72,6 +74,14 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await findOrCreateGoogleUser(profile);
+  const db = await getDb();
+  await logAudit(db, {
+    category: result.isNew ? "auth" : "login",
+    action: result.requires2fa ? "login.google.2fa_challenge" : result.isNew ? "auth.signup.google" : "login.google.ok",
+    actorUserId: result.id,
+    actorEmail: profile.email,
+    ...reqMeta(req),
+  });
   if (result.requires2fa && result.challengeToken) {
     return NextResponse.json({ requires2fa: true, challengeToken: result.challengeToken });
   }

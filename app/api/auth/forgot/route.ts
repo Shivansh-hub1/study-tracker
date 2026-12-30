@@ -10,6 +10,7 @@ async function sha256Hex(str: string) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 import { getDb } from "@/lib/db";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { sendPasswordReset, mailConfigured } from "@/lib/mailer";
 import { CANONICAL_SITE_URL } from "@/lib/seo";
 import { limit, clientIp, tooMany } from "@/lib/rate-limit";
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
         "INSERT INTO password_resets (token_hash, user_id, email, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
         tokenHash, user.id, em, expiresAt, new Date().toISOString()
       );
+      await logAudit(db, { category: "auth", action: "auth.password_reset.requested", actorUserId: user.id, actorEmail: em, ...reqMeta(req) });
       if (mailConfigured()) {
         const base = process.env.NEXT_PUBLIC_SITE_URL || CANONICAL_SITE_URL;
         try { await sendPasswordReset(em, user.name, `${base}/reset?token=${token}`); } catch (e) { console.error("reset email failed", e); }

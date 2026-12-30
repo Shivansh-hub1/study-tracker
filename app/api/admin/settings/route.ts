@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, featureOn, FEATURE_FLAG_KEYS } from "@/lib/db";
 import { getAdminUser } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -28,5 +29,13 @@ export async function POST(req: NextRequest) {
   }
   const db = await getDb();
   await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)", key, value ? "1" : "0");
+  await logAudit(db, {
+    category: "admin",
+    action: "admin.flag.toggled",
+    actorUserId: admin.id,
+    actorEmail: admin.email,
+    ...reqMeta(req),
+    detail: `${feature}=${value ? "on" : "off"}`,
+  });
   return NextResponse.json({ ok: true, feature, value });
 }

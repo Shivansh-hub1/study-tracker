@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getAdminUser, signUnsubscribeToken } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { getUserEmailContext } from "@/lib/email-ctx";
 import { renderTemplate, sendRaw, mailConfigured, EMAIL_TEMPLATE_IDS, EmailTemplateId } from "@/lib/mailer";
 
@@ -50,7 +51,7 @@ async function resolve(req: NextRequest, idStr: string) {
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const r = await resolve(req, params.id);
   if (r.err) return r.err;
-  const { ctx, template, customSubject, customBody } = r as any;
+  const { db, ctx, template, customSubject, customBody } = r as any;
   const rendered = renderTemplate(template, {
     name: ctx.name,
     studiedMin: ctx.studiedMin,
@@ -70,7 +71,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const r = await resolve(req, params.id);
   if (r.err) return r.err;
-  const { ctx, template, customSubject, customBody } = r as any;
+  const { db, ctx, template, customSubject, customBody } = r as any;
 
   if (ctx.emailsOptOut) {
     return NextResponse.json({ error: "Emails are disabled for this user — enable them in Edit first" }, { status: 400 });
@@ -96,5 +97,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     console.error("[admin] email send failed", e);
     return NextResponse.json({ error: "Send failed — check email settings and server logs" }, { status: 502 });
   }
+  await logAudit(db, { category: "admin", action: "admin.email.sent", actorUserId: r.admin.id, actorEmail: r.admin.email, targetUserId: ctx.id, targetEmail: ctx.email, ...reqMeta(req), detail: `template=${template}` });
   return NextResponse.json({ ok: true, to: ctx.email, subject: rendered.subject });
 }

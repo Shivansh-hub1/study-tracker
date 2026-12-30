@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getDb, ensureSettings } from "@/lib/db";
 import { signToken, setAuthCookie, signUnsubscribeToken } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { sendWelcome } from "@/lib/mailer";
 import { DPDP_NOTICE_VERSION } from "@/lib/dpdp";
 import { limit, clientIp, tooMany } from "@/lib/rate-limit";
@@ -35,7 +36,10 @@ export async function POST(req: NextRequest) {
   }
   const db = await getDb();
   const exists = await db.get("SELECT id FROM users WHERE email = ?", em);
-  if (exists) return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
+  if (exists) {
+    await logAudit(db, { category: "auth", action: "auth.signup.conflict", actorEmail: em, status: "fail", ...reqMeta(req), detail: "Email already exists" });
+    return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
+  }
 
   const now = new Date().toISOString();
   const optInEmail = emailConsent === true;
@@ -63,6 +67,7 @@ export async function POST(req: NextRequest) {
 
   const token = await signToken(info.lastInsertRowid);
   setAuthCookie(token);
+  await logAudit(db, { category: "auth", action: "auth.signup.ok", actorUserId: info.lastInsertRowid, actorEmail: em, ...reqMeta(req), detail: `studyEmails=${optInEmail ? "on" : "off"}` });
   if (optInEmail) {
     try {
       const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://shivanshdev.qzz.io").replace(/\/$/, "");

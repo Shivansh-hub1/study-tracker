@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { totpKeyMaterial } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { mailConfigured, sendAdminOtp } from "@/lib/mailer";
 import { ADMIN_OTP_TTL_MS, generateOtpCode, hashOtpCode } from "@/lib/admin-otp";
 import { clientIp, limit, tooMany } from "@/lib/rate-limit";
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
   )) as { id: number; name: string; email: string; role: string } | undefined;
 
   if (!row || row.role !== "admin") {
+    await logAudit(db, { category: "login", action: "login.email_otp.denied", actorEmail: em, status: "fail", ...reqMeta(req), detail: "Non-admin or unknown email" });
     return NextResponse.json({ error: "OTP login is enabled only for admin accounts" }, { status: 403 });
   }
   if (!mailConfigured()) {
@@ -58,5 +60,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: e?.message || "Failed to send OTP email" }, { status: 502 });
   }
 
+  await logAudit(db, { category: "login", action: "login.email_otp.sent", actorUserId: row.id, actorEmail: row.email, ...reqMeta(req) });
   return NextResponse.json({ ok: true, hint: row.email.replace(/(^.).*(@.*$)/, "$1•••$2") });
 }

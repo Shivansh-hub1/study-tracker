@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
 import { setAuthCookie, signToken, totpKeyMaterial, verify2faChallenge } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { consumeBackupCode, decryptTotpSecret, verifyTotp } from "@/lib/totp";
 import { clientIp, limit, tooMany } from "@/lib/rate-limit";
 
@@ -55,12 +56,14 @@ export async function POST(req: NextRequest) {
       matchedStep
     );
     if (upd.changes !== 1) {
+      await logAudit(db, { category: "login", action: "login.2fa.fail", actorUserId: user.id, status: "fail", ...reqMeta(req), detail: "TOTP replay blocked" });
       return NextResponse.json({ error: "Code already used. Wait for the next 30-second code." }, { status: 401 });
     }
   } else {
     const oldJson = user.totp_backup_hashes || "[]";
     const bk = await consumeBackupCode(code, oldJson);
     if (!bk.ok) {
+      await logAudit(db, { category: "login", action: "login.2fa.fail", actorUserId: user.id, status: "fail", ...reqMeta(req), detail: "Invalid TOTP or backup code" });
       return NextResponse.json({ error: "Invalid verification or backup code" }, { status: 401 });
     }
     // Optimistic CAS ensures each single-use backup code can only succeed once.
@@ -71,6 +74,7 @@ export async function POST(req: NextRequest) {
       oldJson
     );
     if (upd.changes !== 1) {
+      await logAudit(db, { category: "login", action: "login.2fa.fail", actorUserId: user.id, status: "fail", ...reqMeta(req), detail: "Backup code replay blocked" });
       return NextResponse.json({ error: "Backup code already used" }, { status: 401 });
     }
   }
@@ -85,5 +89,6 @@ export async function POST(req: NextRequest) {
   db.run("UPDATE users SET last_active_at = ? WHERE id = ?", new Date().toISOString(), user.id).catch(() => {});
   const token = await signToken(user.id);
   setAuthCookie(token);
+  await logAudit(db, { category: "login", action: "login.2fa.ok", actorUserId: user.id, ...reqMeta(req), detail: matchedStep !== null ? "method=totp" : "method=backup_code" });
   return NextResponse.json({ ok: true, token });
 }

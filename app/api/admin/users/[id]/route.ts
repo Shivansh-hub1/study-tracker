@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { getDb, deleteUserCascade } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { getAdminUser, bustAuthUser, revokeAllSessions } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
+import { softDeleteUser, SOFT_DELETE_DAYS } from "@/lib/soft-delete";
 import { bustUser } from "@/lib/api-cache";
 
 export const dynamic = "force-dynamic";
@@ -81,22 +83,43 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     shouldRevoke = true;
   }
   if (shouldRevoke) await revokeAllSessions(db, id);
-  const updated = await db.get("SELECT id, name, email, role, emails_opt_out, created_at, last_active_at FROM users WHERE id = ?", id);
+  const updated = (await db.get("SELECT id, name, email, role, emails_opt_out, created_at, last_active_at FROM users WHERE id = ?", id)) as any;
+  const changedFields = [name !== undefined ? "name" : "", email !== undefined ? "email" : "", role ? `role=${role}` : "", password ? "password" : "", emailsOptOut !== undefined ? `emailsOptOut=${emailsOptOut}` : ""].filter(Boolean).join(", ");
+  await logAudit(db, {
+    category: "admin",
+    action: "admin.user.updated",
+    actorUserId: admin.id,
+    actorEmail: admin.email,
+    targetUserId: id,
+    targetEmail: updated?.email || null,
+    ...reqMeta(req),
+    detail: changedFields || "update",
+  });
   bustUser(id);
   bustAuthUser(id);
   return NextResponse.json({ user: updated });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await getAdminUser();
   if (!admin) return NextResponse.json({ error: "Admins only" }, { status: 403 });
   const id = Number(params.id);
   if (id === admin.id) return NextResponse.json({ error: "You can't delete your own account" }, { status: 400 });
   const db = await getDb();
-  const target = await db.get("SELECT id FROM users WHERE id = ?", id);
+  const target = (await db.get("SELECT id, email FROM users WHERE id = ?", id)) as { id: number; email: string } | undefined;
   if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  await deleteUserCascade(db, id);
+  const archived = await softDeleteUser(db, id, "admin", admin.email);
+  await logAudit(db, {
+    category: "admin",
+    action: "admin.user.deleted",
+    actorUserId: admin.id,
+    actorEmail: admin.email,
+    targetUserId: id,
+    targetEmail: target.email,
+    ...reqMeta(req),
+    detail: `Archived ${SOFT_DELETE_DAYS}d; purgeAfter=${archived?.purgeAfter || ""}`,
+  });
   bustUser(id);
   bustAuthUser(id);
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, retentionDays: SOFT_DELETE_DAYS });
 }

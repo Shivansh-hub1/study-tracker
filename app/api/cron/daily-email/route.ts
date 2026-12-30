@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { logAudit, pruneAuditLogs } from "@/lib/audit";
+import { purgeExpiredDeletedUsers } from "@/lib/soft-delete";
 import { getUserEmailContext, istDateKey, istMinutesOfDay, parseTimeMinutes } from "@/lib/email-ctx";
 import { sendDaily, mailConfigured } from "@/lib/mailer";
 import { sendPushToUser } from "@/lib/push";
@@ -90,5 +92,10 @@ export async function GET(req: NextRequest) {
     }));
   }
 
-  return NextResponse.json({ ok: true, users: users.length, sent, skipped, pushed, errors: errors.slice(0, 5) });
+  const purgedUsers = await purgeExpiredDeletedUsers(db).catch(() => 0);
+  await pruneAuditLogs(db);
+  if (purgedUsers > 0) {
+    await logAudit(db, { category: "system", action: "system.deleted_users.purged", detail: `Auto-purged ${purgedUsers} expired account(s)` });
+  }
+  return NextResponse.json({ ok: true, users: users.length, sent, skipped, pushed, purgedUsers, errors: errors.slice(0, 5) });
 }

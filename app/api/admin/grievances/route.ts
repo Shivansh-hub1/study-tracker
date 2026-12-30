@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getAdminUser } from "@/lib/auth";
+import { logAudit, reqMeta } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
@@ -47,5 +48,6 @@ export async function PATCH(req: NextRequest) {
   );
   if (!info.changes) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const grievance = await db.get("SELECT * FROM dpdp_grievances WHERE id = ?", id);
+  await logAudit(db, { category: "admin", action: "admin.grievance.updated", actorUserId: admin.id, actorEmail: admin.email, targetUserId: (grievance as any)?.user_id ?? null, ...reqMeta(req), detail: `id=${id} status=${status}` });
   return NextResponse.json({ grievance });
 }

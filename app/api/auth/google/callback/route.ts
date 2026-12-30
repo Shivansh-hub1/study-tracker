@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getGoogleConfig, getGoogleRedirectUri, findOrCreateGoogleUser } from "@/lib/google-auth";
+import { getDb } from "@/lib/db";
+import { logAudit, reqMeta } from "@/lib/audit";
 import { safeEqual } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
@@ -110,6 +112,14 @@ export async function GET(req: NextRequest) {
     name: profile.name || null,
     picture: profile.picture || null,
     emailVerified: true,
+  });
+  const db = await getDb();
+  await logAudit(db, {
+    category: res.isNew ? "auth" : "login",
+    action: res.requires2fa ? "login.google.2fa_challenge" : res.isNew ? "auth.signup.google" : "login.google.ok",
+    actorUserId: res.id,
+    actorEmail: profile.email,
+    ...reqMeta(req),
   });
   if (res.requires2fa && res.challengeToken) {
     cookies().set("ff_2fa_challenge", res.challengeToken, {
