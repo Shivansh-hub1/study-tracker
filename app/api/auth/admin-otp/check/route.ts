@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, featureOn } from "@/lib/db";
 import { mailConfigured } from "@/lib/mailer";
-import { maskPhone } from "@/lib/admin-otp";
 import { clientIp, limit, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +15,9 @@ export async function POST(req: NextRequest) {
   }
   const db = await getDb();
   const user = (await db.get(
-    "SELECT role, totp_enabled, phone FROM users WHERE email = ?",
+    "SELECT role, totp_enabled FROM users WHERE email = ?",
     em
-  )) as { role?: string; totp_enabled?: number; phone?: string | null } | undefined;
+  )) as { role?: string; totp_enabled?: number } | undefined;
 
   if (!user || user.role !== "admin") {
     return NextResponse.json({ adminPrompt: false });
@@ -27,8 +26,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     adminPrompt: true,
     has2fa,
-    hasPhone: !!user.phone,
-    phoneHint: maskPhone(user.phone),
     emailConfigured: mailConfigured(),
   });
 }

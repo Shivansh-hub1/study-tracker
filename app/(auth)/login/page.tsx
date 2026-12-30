@@ -4,7 +4,7 @@ import { playSound } from "@/lib/sounds";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { GraduationCap, LogIn, Mail, ShieldCheck, Smartphone } from "lucide-react";
+import { GraduationCap, LogIn, Mail, ShieldCheck } from "lucide-react";
 import { FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
@@ -23,11 +23,9 @@ export default function LoginPage() {
   const [adminCheck, setAdminCheck] = useState<{
     adminPrompt: boolean;
     has2fa: boolean;
-    hasPhone: boolean;
-    phoneHint: string;
     emailConfigured: boolean;
   } | null>(null);
-  const [adminOtpChannel, setAdminOtpChannel] = useState<"email" | "sms" | null>(null);
+  const [adminOtpMode, setAdminOtpMode] = useState(false);
   const [adminOtpHint, setAdminOtpHint] = useState("");
   const checkedEmailRef = useRef("");
 
@@ -46,35 +44,34 @@ export default function LoginPage() {
     } catch {}
   };
 
-  const sendAdminOtp = async (channel: "email" | "sms") => {
+  const sendAdminOtp = async () => {
     setBusy(true);
     setErr(null);
     const res = await fetch("/api/auth/admin-otp/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel, purpose: "login", email }),
+      body: JSON.stringify({ email }),
     });
     const j = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) {
-      setErr(j.error || `Could not send ${channel.toUpperCase()} OTP`);
+      setErr(j.error || "Could not send Email OTP");
       return;
     }
-    setAdminOtpChannel(channel);
+    setAdminOtpMode(true);
     setAdminOtpHint(j.hint || "");
     setOtpCode("");
-    toast(channel === "email" ? "Admin OTP sent to your email" : "Admin OTP sent via Textbelt SMS", "success");
+    toast("Admin OTP sent to your email", "success");
   };
 
   const submitAdminOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminOtpChannel) return;
     setBusy(true);
     setErr(null);
     const res = await fetch("/api/auth/admin-otp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel: adminOtpChannel, purpose: "login", email, code: otpCode }),
+      body: JSON.stringify({ email, code: otpCode }),
     });
     const j = await res.json().catch(() => ({}));
     setBusy(false);
@@ -201,10 +198,10 @@ export default function LoginPage() {
                 Back to password login
               </button>
             </form>
-          ) : adminOtpChannel ? (
+          ) : adminOtpMode ? (
             <form onSubmit={submitAdminOtp}>
               <p style={{ fontSize: 13.5, color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.55 }}>
-                Enter the 6-digit admin OTP sent via {adminOtpChannel === "email" ? "Resend email" : "Textbelt SMS"}{adminOtpHint ? ` to ${adminOtpHint}` : ""}.
+                Enter the 6-digit admin OTP sent via Resend email{adminOtpHint ? ` to ${adminOtpHint}` : ""}.
               </p>
               <div className="field">
                 <label className="label">6-digit OTP code</label>
@@ -226,10 +223,10 @@ export default function LoginPage() {
                 Verify &amp; sign in
               </button>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" className="btn" style={{ flex: 1 }} disabled={busy} onClick={() => sendAdminOtp(adminOtpChannel)}>
+                <button type="button" className="btn" style={{ flex: 1 }} disabled={busy} onClick={sendAdminOtp}>
                   Resend
                 </button>
-                <button type="button" className="btn" style={{ flex: 1 }} onClick={() => { setAdminOtpChannel(null); setOtpCode(""); setErr(null); }}>
+                <button type="button" className="btn" style={{ flex: 1 }} onClick={() => { setAdminOtpMode(false); setOtpCode(""); setErr(null); }}>
                   Back
                 </button>
               </div>
@@ -273,16 +270,10 @@ export default function LoginPage() {
                   Use <strong>Password{adminCheck.has2fa ? " + 2FA" : ""}</strong> below, or sign in directly with a one-time code:
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="btn btn-sm" disabled={busy || !adminCheck.emailConfigured} onClick={() => sendAdminOtp("email")}>
+                  <button type="button" className="btn btn-sm" disabled={busy || !adminCheck.emailConfigured} onClick={sendAdminOtp}>
                     <Mail size={13} /> Email OTP (Resend)
                   </button>
-                  <button type="button" className="btn btn-sm" disabled={busy || !adminCheck.hasPhone} onClick={() => sendAdminOtp("sms")}>
-                    <Smartphone size={13} /> SMS OTP (Textbelt)
-                  </button>
                 </div>
-                {!adminCheck.hasPhone && (
-                  <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Link your mobile number in Settings → Account &amp; Data to enable SMS OTP.</div>
-                )}
               </div>
             )}
             <div className="field">
