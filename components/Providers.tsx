@@ -36,6 +36,13 @@ function normalizeNavStyle(v: string | null | undefined): NavStyle {
   return v === "sidebar" || v === "floating" || v === "dock" ? v : "floating";
 }
 
+function defaultNavForViewport(): NavStyle {
+  if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) {
+    return "dock";
+  }
+  return "floating";
+}
+
 function normalizeMotion(v: string | null | undefined): MotionMode {
   return v === "reduced" || v === "full" ? v : "full";
 }
@@ -134,7 +141,7 @@ export function Providers({
   useEffect(() => {
     let t: string = safeDefaultTheme;
     let fb: FocusifyBg = safeDefaultBg;
-    let n: NavStyle = "floating";
+    let n: NavStyle = defaultNavForViewport();
     let ah = false;
     let m: MotionMode = "full";
     let d: DensityMode = "comfortable";
@@ -142,16 +149,20 @@ export function Providers({
     let sd = true;
     let tt = true;
     let zf = false;
+    let hasStoredNav = false;
     try {
       const storedTheme = localStorage.getItem("ff_theme");
       if (storedTheme) t = normalizeThemeId(storedTheme);
       const storedBg = localStorage.getItem("ff_focusify_bg");
       if (storedBg) fb = normalizeFocusifyBg(storedBg);
-      n = normalizeNavStyle(localStorage.getItem("ff_nav_style"));
+      const storedNav = localStorage.getItem("ff_nav_style");
+      if (storedNav === "sidebar" || storedNav === "floating" || storedNav === "dock") {
+        n = storedNav;
+        hasStoredNav = true;
+      }
       ah = localStorage.getItem("ff_nav_autohide") === "1";
       const storedMotion = localStorage.getItem("ff_motion");
       if (storedMotion === "reduced" || storedMotion === "full") m = storedMotion;
-      else if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) m = "reduced";
       d = normalizeDensity(localStorage.getItem("ff_density"));
       sq = localStorage.getItem("ff_show_quotes") !== "0";
       sd = localStorage.getItem("ff_show_days_left") !== "0";
@@ -173,6 +184,17 @@ export function Providers({
     document.documentElement.setAttribute("data-nav", n);
     document.documentElement.setAttribute("data-motion", m);
     document.documentElement.setAttribute("data-density", d);
+
+    if (hasStoredNav || typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      try { if (localStorage.getItem("ff_nav_style")) return; } catch {}
+      const next: NavStyle = e.matches ? "dock" : "floating";
+      setNavStyleState(next);
+      document.documentElement.setAttribute("data-nav", next);
+    };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
   }, [safeDefaultTheme, safeDefaultBg]);
 
   const setTheme = useCallback((t: string) => {
@@ -243,7 +265,10 @@ export function Providers({
     } catch {}
     document.documentElement.setAttribute("data-theme", safeDefaultTheme);
     document.documentElement.setAttribute("data-focusify-bg", safeDefaultBg);
-    setNavStyle("floating");
+    const nextNav = defaultNavForViewport();
+    setNavStyleState(nextNav);
+    try { localStorage.removeItem("ff_nav_style"); } catch {}
+    document.documentElement.setAttribute("data-nav", nextNav);
     setNavAutoHide(false);
     setMotion("full");
     setDensity("comfortable");

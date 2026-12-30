@@ -68,6 +68,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#191919",
   maximumScale: 5,
 };
@@ -126,7 +127,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `var t=${JSON.stringify(defaultTheme)},fb=${JSON.stringify(defaultFocusifyBg)},n='floating',m='full',d='comfortable';try{var st=localStorage.getItem('ff_theme');if(st)t=st;var sf=localStorage.getItem('ff_focusify_bg');if(sf==='lake'||sf==='city'||sf==='castle')fb=sf;var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating'||s==='dock')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full'){m=sm;}else if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){m='reduced';}if(localStorage.getItem('ff_density')==='compact')d='compact';}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-focusify-bg',fb);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);document.documentElement.setAttribute('data-density',d);`,
+            __html: `var t=${JSON.stringify(defaultTheme)},fb=${JSON.stringify(defaultFocusifyBg)},n=(window.matchMedia&&window.matchMedia('(max-width: 767px)').matches)?'dock':'floating',m='full',d='comfortable';try{var st=localStorage.getItem('ff_theme');if(st)t=st;var sf=localStorage.getItem('ff_focusify_bg');if(sf==='lake'||sf==='city'||sf==='castle')fb=sf;var s=localStorage.getItem('ff_nav_style');if(s==='sidebar'||s==='floating'||s==='dock')n=s;var sm=localStorage.getItem('ff_motion');if(sm==='reduced'||sm==='full')m=sm;if(localStorage.getItem('ff_density')==='compact')d='compact';}catch(e){}document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-focusify-bg',fb);document.documentElement.setAttribute('data-nav',n);document.documentElement.setAttribute('data-motion',m);document.documentElement.setAttribute('data-density',d);`,
           }}
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(globalJsonLd) }} />

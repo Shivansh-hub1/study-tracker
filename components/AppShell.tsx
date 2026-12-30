@@ -20,7 +20,7 @@ import { useFetch, api, warmCachePaths, clearClientSession } from "@/lib/client"
 import {
   LayoutDashboard, Timer, CalendarDays, BookOpen, TrendingUp, ShieldCheck, Wallet, WifiOff,
   ListChecks, Settings, GraduationCap, Menu, X, Route, Code2, Bell, RotateCcw,
-  Trophy, Users, ChevronDown, Search, Sparkles, Volume2 as VolumeIcon, Compass,
+  Trophy, Users, ChevronDown, Search, Sparkles, Volume2 as VolumeIcon, Compass, LayoutGrid,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import DailyGoalRing from "./DailyGoalRing";
@@ -145,6 +145,7 @@ export default function AppShell({ user, children, staleSession = false }: { use
   const [open, setOpen] = useState(false);
   const [menuPopOpen, setMenuPopOpen] = useState(false);
   const [morePopOpen, setMorePopOpen] = useState(false);
+  const [mdockMoreOpen, setMdockMoreOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [cmdIdx, setCmdIdx] = useState(0);
@@ -218,6 +219,7 @@ export default function AppShell({ user, children, staleSession = false }: { use
   const closeFloatingPopovers = useCallback(() => {
     setMenuPopOpen(false);
     setMorePopOpen(false);
+    setMdockMoreOpen(false);
     try { (listRef.current as any)?.hidePopover?.(); } catch {}
     try { (morePopRef.current as any)?.hidePopover?.(); } catch {}
   }, []);
@@ -364,6 +366,25 @@ export default function AppShell({ user, children, staleSession = false }: { use
   const primaryNav = NAV.filter((n) => n.primary);
   const secondaryNav = NAV.filter((n) => !n.primary && n.href !== "/settings");
   const moreActive = secondaryNav.some((n) => pathname.startsWith(n.href)) || (user.role === "admin" && pathname.startsWith("/admin"));
+
+  const mobileTabs = user.role === "guest"
+    ? [
+        { href: "/", label: "Home", icon: LayoutDashboard },
+        { href: "/timer", label: "Timer", icon: Timer },
+        { href: "/dsa-tracker", label: "DSA", icon: Route },
+        { href: "/webdev-tracker", label: "WebDev", icon: Code2 },
+      ]
+    : [
+        { href: "/dashboard", label: "Home", icon: LayoutDashboard },
+        { href: "/timer", label: "Timer", icon: Timer },
+        { href: "/dsa", label: "DSA", icon: Route },
+        { href: "/subjects", label: "Subjects", icon: BookOpen },
+      ];
+  const mobileTabHrefs = new Set(mobileTabs.map((t) => t.href));
+  const mobileMoreActive = !mobileTabHrefs.has(pathname) && (
+    NAV.some((n) => !mobileTabHrefs.has(n.href) && pathname.startsWith(n.href)) ||
+    (user.role === "admin" && pathname.startsWith("/admin"))
+  );
 
   const cmdItems = [
     ...NAV.map((n) => ({
@@ -599,6 +620,129 @@ export default function AppShell({ user, children, staleSession = false }: { use
             </Link>
           </div>
         </header>
+      )}
+
+      {navStyle === "dock" && (
+        <>
+          {mdockMoreOpen && (
+            <div className="mdock-sheet-overlay no-print" onClick={() => setMdockMoreOpen(false)}>
+              <div
+                className="mdock-sheet"
+                role="dialog"
+                aria-modal="true"
+                aria-label="More navigation"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="mdock-sheet-head">
+                  <span className="mdock-sheet-title">
+                    <GraduationCap size={16} aria-hidden="true" />
+                    Focus<span className="glow-text">Flow</span>
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="iconbtn"
+                      aria-label="Quick Jump"
+                      title="Quick Jump"
+                      onClick={() => {
+                        playSound("click");
+                        setMdockMoreOpen(false);
+                        setCmdQuery("");
+                        setCmdIdx(0);
+                        setCmdOpen(true);
+                      }}
+                      style={{ width: 32, height: 32, borderRadius: 999 }}
+                    >
+                      <Search size={15} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="iconbtn" aria-label="Close menu" onClick={() => setMdockMoreOpen(false)} style={{ width: 32, height: 32, borderRadius: 999 }}>
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  </span>
+                </div>
+                <div className="mdock-sheet-grid">
+                  {NAV.filter((n) => !mobileTabHrefs.has(n.href)).map((n) => {
+                    const Icon = n.icon;
+                    const active = pathname.startsWith(n.href);
+                    return (
+                      <Link
+                        key={n.href}
+                        href={n.href}
+                        prefetch={user.role !== "guest"}
+                        className={`mdock-sheet-item ${active ? "active" : ""}`}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => { playSound("click"); setMdockMoreOpen(false); }}
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                        <span>{n.label}</span>
+                      </Link>
+                    );
+                  })}
+                  {user.role === "admin" && (
+                    <Link
+                      href="/admin"
+                      className={`mdock-sheet-item ${pathname.startsWith("/admin") ? "active" : ""}`}
+                      aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+                      onClick={() => { playSound("click"); setMdockMoreOpen(false); }}
+                    >
+                      <ShieldCheck size={18} aria-hidden="true" />
+                      <span>Admin</span>
+                    </Link>
+                  )}
+                </div>
+                <div className="mdock-sheet-foot">
+                  {user.role === "guest" ? (
+                    <Link href="/login" className="btn btn-sm btn-primary" onClick={() => setMdockMoreOpen(false)}>Sign in</Link>
+                  ) : (
+                    <span className="mdock-sheet-user">
+                      {renderAvatar(26)}
+                      <span>{user.name}</span>
+                    </span>
+                  )}
+                  <div className="mdock-sheet-links">
+                    {FOOTER_LINKS.map((f) => (
+                      <Link key={f.href} href={f.href} onClick={() => setMdockMoreOpen(false)}>{f.label}</Link>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <nav className={`mdock-wrap no-print ${navHidden && !mdockMoreOpen ? "mdock-hidden" : ""}`} aria-label="Mobile navigation">
+            <div className="mdock">
+              {mobileTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = tab.label === "Home"
+                  ? pathname === tab.href
+                  : pathname.startsWith(tab.href);
+                return (
+                  <Link
+                    key={tab.label}
+                    href={tab.href}
+                    prefetch={user.role !== "guest"}
+                    className={`mdock-item ${active ? "active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => { playSound("click"); setMdockMoreOpen(false); }}
+                  >
+                    <span className="mdock-ico"><Icon size={19} aria-hidden="true" /></span>
+                    <span className="mdock-lbl">{tab.label}</span>
+                  </Link>
+                );
+              })}
+              <button
+                type="button"
+                className={`mdock-item ${mdockMoreOpen || mobileMoreActive ? "active" : ""}`}
+                aria-expanded={mdockMoreOpen}
+                aria-label="More pages"
+                onClick={() => { playSound("click"); setMdockMoreOpen((v) => !v); }}
+              >
+                <span className="mdock-ico">{mdockMoreOpen ? <X size={19} aria-hidden="true" /> : <LayoutGrid size={19} aria-hidden="true" />}</span>
+                <span className="mdock-lbl">More</span>
+              </button>
+            </div>
+          </nav>
+        </>
       )}
 
       <div className="main">
