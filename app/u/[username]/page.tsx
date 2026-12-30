@@ -241,7 +241,19 @@ export default async function PublicProfilePage({ params }: { params: { username
                 <span>Level {stats.level}</span>
               </div>
 
-              <ProfileShareButton username={user.username} name={user.name} streak={stats.streak} totalHours={stats.totalHours} />
+              <ProfileShareButton
+                username={user.username}
+                name={user.name}
+                pfp={user.pfp}
+                joinDate={joinDate}
+                level={stats.level}
+                xp={stats.xp}
+                streak={stats.streak}
+                totalHours={stats.totalHours}
+                totalSessions={stats.totalSessions}
+                milestones={stats.dsaSolved + stats.webdevCompleted}
+                heat={stats.heat}
+              />
             </div>
           </div>
 
