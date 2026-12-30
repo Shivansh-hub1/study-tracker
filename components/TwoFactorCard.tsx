@@ -8,6 +8,7 @@ import { useToast } from "@/components/Providers";
 export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean; onChange: () => void }) {
   const { toast } = useToast();
   const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [disableCode, setDisableCode] = useState("");
   const [backups, setBackups] = useState<string[] | null>(null);
@@ -18,7 +19,21 @@ export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean;
     setBusy(true);
     try {
       const res = await api("/api/auth/2fa/setup", { method: "POST" });
+      let nextQr: string | null = null;
+      try {
+        // Render locally in the browser so otpauth:// secret never leaves the client.
+        const QRCode = (await import("qrcode")).default;
+        nextQr = await QRCode.toDataURL(res.otpauthUrl, {
+          width: 176,
+          margin: 2,
+          errorCorrectionLevel: "M",
+          color: { dark: "#000000", light: "#ffffff" },
+        });
+      } catch {
+        nextQr = null;
+      }
       setSetup({ secret: res.secret, otpauthUrl: res.otpauthUrl });
+      setQrDataUrl(nextQr);
       setBackups(null);
       setCode("");
     } catch (e: any) {
@@ -37,6 +52,7 @@ export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean;
       });
       setBackups(res.backupCodes || []);
       setSetup(null);
+      setQrDataUrl(null);
       setCode("");
       toast("Two-factor authentication enabled", "success");
       onChange();
@@ -112,14 +128,28 @@ export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean;
 
       {!enabled && setup && (
         <form onSubmit={confirmEnable} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, minWidth: 0 }}>
-          <div style={{ padding: 12, borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)", minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Add this setup key in your authenticator app:</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
-              <code style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 1, overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}>{setup.secret}</code>
-              <button type="button" className="btn btn-sm" onClick={() => copy(setup.secret)}>
-                {copied ? <Check size={13} /> : <Copy size={13} />} Copy
-              </button>
-              <a className="btn btn-sm" href={setup.otpauthUrl}>Open app</a>
+          <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", padding: 14, borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--border)", minWidth: 0 }}>
+            {qrDataUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrDataUrl}
+                alt="2FA authenticator QR code"
+                width={176}
+                height={176}
+                style={{ width: 176, height: 176, borderRadius: 10, background: "#ffffff", padding: 4, flexShrink: 0, display: "block" }}
+              />
+            )}
+            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+              <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
+                {qrDataUrl ? "Scan this QR code in your authenticator app, or enter the setup key manually:" : "Add this setup key in your authenticator app:"}
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+                <code style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 1, overflowWrap: "anywhere", wordBreak: "break-word", minWidth: 0, maxWidth: "100%" }}>{setup.secret}</code>
+                <button type="button" className="btn btn-sm" onClick={() => copy(setup.secret)}>
+                  {copied ? <Check size={13} /> : <Copy size={13} />} Copy
+                </button>
+                <a className="btn btn-sm" href={setup.otpauthUrl}>Open app</a>
+              </div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", minWidth: 0 }}>
@@ -130,7 +160,7 @@ export default function TwoFactorCard({ enabled, onChange }: { enabled: boolean;
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? "Verifying…" : "Enable 2FA"}
             </button>
-            <button type="button" className="btn" onClick={() => setSetup(null)}>Cancel</button>
+            <button type="button" className="btn" onClick={() => { setSetup(null); setQrDataUrl(null); }}>Cancel</button>
           </div>
         </form>
       )}
