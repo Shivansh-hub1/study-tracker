@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Users, Plus, ArrowRight, Clock, Target, Sparkles } from "lucide-react";
 import { playSound } from "@/lib/sounds";
+import { useToast } from "@/components/Providers";
 
 function generateCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -16,6 +17,7 @@ function generateCode() {
 
 export default function RoomLobbyPage() {
   const router = useRouter();
+  const { toast } = useToast();
   const [joinCode, setJoinCode] = useState("");
 
   const handleCreateRoom = () => {
@@ -27,10 +29,12 @@ export default function RoomLobbyPage() {
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = joinCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-    if (clean) {
-      playSound("click");
-      router.push(`/room/${clean}`);
+    if (clean.length < 3) {
+      toast("Enter a valid room code (3+ letters or numbers)", "error");
+      return;
     }
+    playSound("click");
+    router.push(`/room/${clean}`);
   };
 
   return (

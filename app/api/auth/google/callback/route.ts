@@ -105,12 +105,25 @@ export async function GET(req: NextRequest) {
   });
 
   // Log in or sign up the user
-  await findOrCreateGoogleUser({
+  const res = await findOrCreateGoogleUser({
     email: profile.email,
     name: profile.name || null,
     picture: profile.picture || null,
     emailVerified: true,
   });
+  if (res.requires2fa && res.challengeToken) {
+    cookies().set("ff_2fa_challenge", res.challengeToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 300,
+      secure: process.env.NODE_ENV === "production",
+    });
+    const url = new URL("/login", req.url);
+    url.searchParams.set("2fa", "1");
+    if (nextDest !== "/dashboard") url.searchParams.set("next", nextDest);
+    return NextResponse.redirect(url);
+  }
 
   return NextResponse.redirect(new URL(nextDest, req.url));
 }

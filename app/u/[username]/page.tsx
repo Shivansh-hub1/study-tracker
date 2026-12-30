@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { getDb } from "@/lib/db";
+import { getDb, featureOn } from "@/lib/db";
 import { computeStats } from "@/lib/stats";
 import Heatmap from "@/components/Heatmap";
 import ProfileShareButton from "./ProfileShareButton";
@@ -17,6 +17,7 @@ async function getProfileData(rawIdentifier: string) {
   if (!raw || !/^[a-z0-9_]{3,30}$/.test(raw)) return null;
 
   const db = await getDb();
+  if (!(await featureOn(db, "public_profiles"))) return null;
   // DPDP consent check: public profile only renders when the user explicitly opted into a username handle and public_profile=1.
   const user = (await db.get(
     "SELECT id, name, username, pfp, created_at FROM users WHERE LOWER(username) = ? AND username IS NOT NULL AND username != '' AND COALESCE(public_profile, 1) = 1 LIMIT 1",

@@ -18,8 +18,32 @@ export default function AdminPage() {
   const { data, loading, error, setData } = useFetch("/api/admin/users");
   const { data: notifData, reload: reloadNotifs } = useFetch("/api/admin/notifications");
   const { data: grievData, reload: reloadGriev } = useFetch("/api/admin/grievances");
+  const { data: flagsData, reload: reloadFlags } = useFetch("/api/admin/settings");
+  const { data: errData, reload: reloadErrors } = useFetch("/api/admin/errors");
+  const { data: healthData, reload: reloadHealth } = useFetch("/api/health");
   const sentNotifs: any[] = notifData?.notifications || [];
   const grievances: any[] = grievData?.grievances || [];
+  const errorLogs: any[] = errData?.errors || [];
+
+  const toggleFlag = async (feature: string, nextVal: boolean) => {
+    try {
+      await api("/api/admin/settings", { method: "POST", body: JSON.stringify({ feature, value: nextVal }) });
+      toast(`${feature} ${nextVal ? "enabled" : "disabled"}`, "success");
+      reloadFlags();
+    } catch (e: any) {
+      toast(e.message || "Failed to update flag", "error");
+    }
+  };
+
+  const clearErrors = async (id?: number) => {
+    try {
+      await api(id ? `/api/admin/errors?id=${id}` : "/api/admin/errors", { method: "DELETE" });
+      toast(id ? "Error dismissed" : "Error log cleared", "success");
+      reloadErrors();
+    } catch (e: any) {
+      toast(e.message || "Failed to clear errors", "error");
+    }
+  };
   const [nTitle, setNTitle] = useState("");
   const [nBody, setNBody] = useState("");
   const [nCat, setNCat] = useState("announcement");
@@ -226,6 +250,63 @@ export default function AdminPage() {
         <Stat icon={<UserCheck size={22} />} label="Active today" value={String(activeToday)} accent="#10b981" />
         <Stat icon={<ListChecks size={22} />} label="Total sessions" value={String(totalSessions)} accent="#dd5b00" />
         <Stat icon={<Activity size={22} />} label="Study time (all users)" value={fmtMinutes(Math.round(totalSec / 60))} accent="#ff64c8" />
+      </div>
+
+      <div className="grid grid-2" style={{ gap: 16 }}>
+        <div className="card">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+            <h2 style={{ fontSize: 15, margin: 0 }}>Feature Flags</h2>
+            <span className="badge" style={{ fontSize: 11, background: healthData?.status === "ok" ? "#10b98122" : "#f59e0b22", color: healthData?.status === "ok" ? "#10b981" : "#f59e0b", cursor: "pointer" }} onClick={() => { reloadHealth(); }}>
+              Health: {healthData?.status || "…"} · {healthData?.latencyMs ?? "—"}ms
+            </span>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {[
+              ["smartPlan", "Smart Plan"],
+              ["habits", "Habits"],
+              ["planner", "Planner"],
+              ["twoFactor", "2FA Login"],
+              ["studyRooms", "Study Rooms"],
+              ["expenses", "Expenses"],
+              ["publicProfiles", "Public Profiles"],
+            ].map(([k, lbl]) => {
+              const on = flagsData ? flagsData[k] !== false : true;
+              return (
+                <button key={k} type="button" className={on ? "btn btn-sm btn-primary" : "btn btn-sm"} onClick={() => toggleFlag(k, !on)}>
+                  {lbl}: {on ? "ON" : "OFF"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="card">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+            <h2 style={{ fontSize: 15, margin: 0 }}>Recent Errors ({errorLogs.length})</h2>
+            {errorLogs.length > 0 && (
+              <button type="button" className="btn btn-sm" onClick={() => clearErrors()}>Clear all</button>
+            )}
+          </div>
+          {errorLogs.length === 0 ? (
+            <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>No tracked errors logged.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 8, maxHeight: 200, overflowY: "auto" }}>
+              {errorLogs.slice(0, 10).map((e: any) => (
+                <div key={e.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "8px 10px", borderRadius: 9, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, wordBreak: "break-word" }}>
+                      {e.message} <span className="badge" style={{ fontSize: 10 }}>×{e.count}</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                      {e.source} · {e.route || "/"} · {timeAgo(e.last_seen_at)}
+                    </div>
+                  </div>
+                  <button className="iconbtn" style={{ width: 26, height: 26 }} title="Dismiss" onClick={() => clearErrors(e.id)}><Trash2 size={12} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="card">

@@ -72,5 +72,8 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await findOrCreateGoogleUser(profile);
+  if (result.requires2fa && result.challengeToken) {
+    return NextResponse.json({ requires2fa: true, challengeToken: result.challengeToken });
+  }
   return NextResponse.json({ ok: true, isNew: result.isNew, token: result.token });
 }

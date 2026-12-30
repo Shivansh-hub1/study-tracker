@@ -17,12 +17,16 @@ export default function LoginPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nextUrl, setNextUrl] = useState<string | null>(null);
+  const [need2fa, setNeed2fa] = useState(false);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const n = params.get("next");
     if (n && n.startsWith("/") && !n.startsWith("//")) setNextUrl(n);
+    if (params.get("2fa") === "1") setNeed2fa(true);
 
     const errorParam = params.get("error");
     if (errorParam) {
@@ -47,10 +51,38 @@ export default function LoginPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(creds || { email, password }),
     });
+    const j = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
       setErr(j.error || "Login failed");
+      return;
+    }
+    if (j.requires2fa) {
+      setChallengeToken(j.challengeToken || null);
+      setNeed2fa(true);
+      setOtpCode("");
+      return;
+    }
+    playSound("success");
+    toast("Welcome back!", "success");
+    const dest = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/dashboard";
+    router.push(dest);
+    router.refresh();
+  };
+
+  const submit2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    const res = await fetch("/api/auth/2fa/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challengeToken, code: otpCode }),
+    });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setErr(j.error || "Invalid verification code");
       return;
     }
     playSound("success");
@@ -71,6 +103,38 @@ export default function LoginPage() {
         <div className="card">
           <FieldError msg={err} />
 
+          {need2fa ? (
+            <form onSubmit={submit2fa}>
+              <p style={{ fontSize: 13.5, color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.55 }}>
+                Enter the 6-digit code from your authenticator app or a single-use backup code.
+              </p>
+              <div className="field">
+                <label className="label">Verification code</label>
+                <input
+                  className="input"
+                  required
+                  autoFocus
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="123456 or XXXX-XXXX"
+                  autoComplete="one-time-code"
+                />
+              </div>
+              <button className="btn btn-primary btn-lg btn-block" disabled={busy} style={{ marginTop: 6 }}>
+                {busy ? <span className="spinner" style={{ borderColor: "rgba(255,255,255,.3)", borderTopColor: "#fff" }} /> : <LogIn size={17} />}
+                Verify &amp; sign in
+              </button>
+              <button
+                type="button"
+                className="btn btn-block"
+                style={{ marginTop: 8 }}
+                onClick={() => { setNeed2fa(false); setChallengeToken(null); setOtpCode(""); setErr(null); }}
+              >
+                Back to password login
+              </button>
+            </form>
+          ) : (
+            <>
           <GoogleAuthButton mode="signin" nextUrl={nextUrl} />
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0", color: "var(--muted)", fontSize: 12 }}>
@@ -101,6 +165,8 @@ export default function LoginPage() {
             New here?{" "}
             <Link href="/signup" style={{ color: "var(--accent)", fontWeight: 600 }}>Create an account</Link>
           </p>
+            </>
+          )}
         </div>
       </div>
     </div>

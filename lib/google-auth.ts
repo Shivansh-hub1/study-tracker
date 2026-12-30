@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { getDb, ensureSettings } from "./db";
-import { signToken, setAuthCookie, signUnsubscribeToken } from "./auth";
+import { getDb, ensureSettings, featureOn } from "./db";
+import { signToken, sign2faChallenge, setAuthCookie, signUnsubscribeToken } from "./auth";
 import { sendWelcome } from "./mailer";
 
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -82,9 +82,13 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile) {
     ? profile.picture
     : null;
   const db = await getDb();
-  const existing = (await db.get("SELECT id, name, pfp FROM users WHERE email = ?", em)) as any;
+  const existing = (await db.get("SELECT id, name, pfp, totp_enabled FROM users WHERE email = ?", em)) as any;
 
   if (existing) {
+    if (existing.totp_enabled && (await featureOn(db, "two_factor"))) {
+      const challengeToken = await sign2faChallenge(existing.id);
+      return { id: existing.id, isNew: false, token: null as string | null, requires2fa: true, challengeToken };
+    }
     if (!existing.pfp && safePic) {
       db.run("UPDATE users SET pfp = ?, last_active_at = ? WHERE id = ?", safePic, new Date().toISOString(), existing.id).catch(() => {});
     } else {
@@ -92,7 +96,7 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile) {
     }
     const token = await signToken(existing.id);
     setAuthCookie(token);
-    return { id: existing.id, isNew: false, token };
+    return { id: existing.id, isNew: false, token, requires2fa: false as const, challengeToken: null as string | null };
   }
 
   const displayName = (profile.name || em.split("@")[0] || "Learner").trim().slice(0, 60);

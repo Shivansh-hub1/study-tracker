@@ -6,7 +6,9 @@ import {
   LogOut, Smile, Lock, Bell, Timer, Database, Volume2, Shield, Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+const TwoFactorCard = dynamic(() => import("@/components/TwoFactorCard"), { ssr: false });
 import { useFetch, api, bustCache, clearClientSession } from "@/lib/client";
 import { Spinner, Modal } from "@/components/ui";
 import { NAV_STYLES, THEMES, usePrefs, useTheme, useToast } from "@/components/Providers";
@@ -1159,6 +1161,9 @@ export default function SettingsPage() {
                 </button>
               </div>
             </div>
+
+            {/* Two-Factor Authentication (TOTP) */}
+            <TwoFactorCard enabled={!!me?.user?.totpEnabled} onChange={() => { bustCache("/api/auth/me"); reloadMe(); }} />
 
             {/* DPDP Act 2023 & Rules 2025 Privacy Center */}
             <div id="dpdp" className="card" style={{ marginTop: 18 }}>

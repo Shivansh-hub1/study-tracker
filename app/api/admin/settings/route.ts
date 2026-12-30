@@ -1,24 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, bustFeatureCache } from "@/lib/db";
+import { getDb, featureOn, FEATURE_FLAG_KEYS } from "@/lib/db";
 import { getAdminUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
 
-const FEATURES: Record<string, string> = { smartPlan: "smart_plan", habits: "habits", planner: "planner" };
+const FEATURES: Record<string, string> = FEATURE_FLAG_KEYS;
 
 export async function GET() {
   const admin = await getAdminUser();
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const db = await getDb();
-  const rows = (await db.all("SELECT key, value FROM _meta WHERE key IN ('smart_plan','habits','planner')")) as any[];
-  const m: Record<string, string> = {};
-  for (const r of rows) m[r.key] = r.value;
-  return NextResponse.json({
-    smartPlan: m.smart_plan !== "0",
-    habits: m.habits !== "0",
-    planner: m.planner !== "0",
-  });
+  const entries = Object.entries(FEATURES);
+  const vals = await Promise.all(entries.map(([, key]) => featureOn(db, key)));
+  const out: Record<string, boolean> = {};
+  entries.forEach(([name], i) => { out[name] = vals[i]; });
+  return NextResponse.json(out);
 }
 
 export async function POST(req: NextRequest) {
@@ -27,10 +24,9 @@ export async function POST(req: NextRequest) {
   const { feature, value } = await req.json().catch(() => ({}));
   const key = FEATURES[feature];
   if (!key || typeof value !== "boolean") {
-    return NextResponse.json({ error: "feature (smartPlan|habits|planner) + value boolean required" }, { status: 400 });
+    return NextResponse.json({ error: `feature (${Object.keys(FEATURES).join("|")}) + value boolean required` }, { status: 400 });
   }
   const db = await getDb();
   await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)", key, value ? "1" : "0");
-  bustFeatureCache();
   return NextResponse.json({ ok: true, feature, value });
 }

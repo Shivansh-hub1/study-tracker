@@ -2,13 +2,19 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import {
   Wallet, Plus, Minus, ArrowLeftRight, Download, Trash2, Pencil,
   Repeat, TrendingUp, PiggyBank, Search, CheckCircle2, ChevronDown, Check,
 } from "lucide-react";
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
-} from "recharts";
+const CashflowBarChart = dynamic(
+  () => import("@/components/ExpensesCharts").then((m) => m.CashflowBarChart),
+  { ssr: false, loading: () => <div className="skeleton" style={{ height: 210, borderRadius: 12 }} /> }
+);
+const CategoryPieChart = dynamic(
+  () => import("@/components/ExpensesCharts").then((m) => m.CategoryPieChart),
+  { ssr: false, loading: () => <div className="skeleton" style={{ height: 160, borderRadius: "50%" }} /> }
+);
 import { useFetch, api } from "@/lib/client";
 import { Modal, Stat, EmptyState, CardSkeleton, FieldError } from "@/components/ui";
 import { useToast } from "@/components/Providers";
@@ -591,16 +597,7 @@ export default function ExpensesPage() {
         {/* 6-Month Chart */}
         <div className="card">
           <h2 style={{ fontSize: 15, marginBottom: 10 }}>6-Month Cashflow (Added vs Spent)</h2>
-          <ResponsiveContainer width="100%" height={210}>
-            <BarChart data={metrics.monthly} margin={{ left: -16, right: 8 }}>
-              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <Tooltip {...TT} />
-              <Bar dataKey="income" name="Added" fill="#10b981" radius={[5, 5, 0, 0]} maxBarSize={22} />
-              <Bar dataKey="expense" name="Expenses" fill="#ef4444" radius={[5, 5, 0, 0]} maxBarSize={22} />
-            </BarChart>
-          </ResponsiveContainer>
+          <CashflowBarChart data={metrics.monthly} />
         </div>
       </div>
 
@@ -613,14 +610,7 @@ export default function ExpensesPage() {
           ) : (
             <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
               <div style={{ width: 160, height: 160 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={metrics.categories} dataKey="value" nameKey="name" innerRadius={44} outerRadius={72} paddingAngle={2} strokeWidth={0}>
-                      {metrics.categories.map((c) => <Cell key={c.name} fill={c.color} />)}
-                    </Pie>
-                    <Tooltip {...TT} />
-                  </PieChart>
-                </ResponsiveContainer>
+                <CategoryPieChart data={metrics.categories} />
               </div>
               <div style={{ flex: 1, minWidth: 180, display: "flex", flexDirection: "column", gap: 7 }}>
                 {metrics.categories.map((c) => (

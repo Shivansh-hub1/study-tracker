@@ -27,7 +27,32 @@ export type AuthUser = {
   pfp?: string | null;
   username?: string | null;
   emailsOptOut?: boolean;
+  totpEnabled?: boolean;
 };
+
+export function totpKeyMaterial(): string {
+  return getSecretString();
+}
+
+export async function sign2faChallenge(userId: number) {
+  const db = await getDb();
+  const row = (await db.get("SELECT token_version FROM users WHERE id = ?", userId)) as { token_version?: number } | undefined;
+  return new SignJWT({ uid: userId, tv: Number(row?.token_version ?? 0), purpose: "2fa" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(getSecret());
+}
+
+export async function verify2faChallenge(token: string): Promise<{ uid: number; tv: number } | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecret());
+    if (payload.purpose !== "2fa" || typeof payload.uid !== "number") return null;
+    return { uid: payload.uid, tv: Number(payload.tv ?? 0) };
+  } catch {
+    return null;
+  }
+}
 
 // No in-memory session cache: Edge route bundles have isolated module scopes, so caching here delays revocation.
 export function bustAuthUser(_uid: number) {}
@@ -54,7 +79,7 @@ export async function signToken(userId: number) {
 export async function verifyToken(token: string): Promise<{ uid: number; tv: number; sid: string | null } | null> {
   try {
     const { payload } = await jwtVerify(token, getSecret());
-    if (typeof payload.uid !== "number") return null;
+    if (payload.purpose === "2fa" || typeof payload.uid !== "number") return null;
     return {
       uid: payload.uid,
       tv: Number(payload.tv ?? 0),
@@ -90,14 +115,14 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   const sid = session.sid;
   const db = await getDb();
   const user = (await db.get(
-    `SELECT u.id, u.name, u.email, u.role, u.last_active_at, u.pfp, u.username, u.emails_opt_out, u.token_version
+    `SELECT u.id, u.name, u.email, u.role, u.last_active_at, u.pfp, u.username, u.emails_opt_out, u.totp_enabled, u.token_version
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.user_id = ? AND s.expires_at > ?`,
     sid,
     session.uid,
     new Date().toISOString()
-  )) as (AuthUser & { last_active_at: string | null; emails_opt_out?: number; token_version?: number }) | undefined;
+  )) as (AuthUser & { last_active_at: string | null; emails_opt_out?: number; totp_enabled?: number; token_version?: number }) | undefined;
   if (!user) return null;
   if (session.tv !== Number(user.token_version ?? 0)) return null;
   const stale = !user.last_active_at || Date.now() - new Date(user.last_active_at).getTime() > 15 * 60 * 1000;
@@ -112,6 +137,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     pfp: user.pfp ?? null,
     username: user.username ?? null,
     emailsOptOut: !!user.emails_opt_out,
+    totpEnabled: !!user.totp_enabled,
   };
 }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "@/lib/api-cache";
+import { getDb, featureOn } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { limit, tooMany } from "@/lib/rate-limit";
 
@@ -163,6 +164,7 @@ export async function GET(_req: NextRequest, { params }: { params: { code: strin
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!(await limit(`room-get:${user.id}`, 120, 60))) return tooMany(60);
+  if (!(await featureOn(await getDb(), "study_rooms"))) return NextResponse.json({ error: "Study rooms are currently turned off" }, { status: 403 });
 
   const { room } = await loadRoom(code);
   return NextResponse.json(formatResponse(room));
@@ -174,6 +176,7 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!(await limit(`room-post:${user.id}`, 120, 60))) return tooMany(60);
+  if (!(await featureOn(await getDb(), "study_rooms"))) return NextResponse.json({ error: "Study rooms are currently turned off" }, { status: 403 });
 
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || "").toLowerCase();

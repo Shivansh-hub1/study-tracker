@@ -13,6 +13,16 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error("Global application error:", error);
+    fetch("/api/errors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({
+        route: typeof window !== "undefined" ? window.location.pathname : "",
+        message: error?.message || "Global error",
+        stack: error?.stack || "",
+      }),
+    }).catch(() => {});
   }, [error]);
 
   return (

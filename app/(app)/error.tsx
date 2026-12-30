@@ -13,6 +13,16 @@ export default function AppError({
 }) {
   useEffect(() => {
     console.error("App route error:", error);
+    fetch("/api/errors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({
+        route: typeof window !== "undefined" ? window.location.pathname : "",
+        message: error?.message || "App route error",
+        stack: error?.stack || "",
+      }),
+    }).catch(() => {});
   }, [error]);
 
   return (

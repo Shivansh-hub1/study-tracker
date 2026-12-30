@@ -4,8 +4,10 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { GraduationCap, MailCheck, ArrowLeft } from "lucide-react";
 import { FieldError } from "@/components/ui";
+import { useToast } from "@/components/Providers";
 
 export default function ForgotPage() {
+  const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,8 +25,10 @@ export default function ForgotPage() {
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
       setErr(j.error || "Something went wrong");
+      toast(j.error || "Could not send reset link", "error");
       return;
     }
+    toast("If the email exists, a reset link has been sent", "success");
     setSent(true);
   };
 

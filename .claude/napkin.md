@@ -11,10 +11,12 @@
    Do instead: always run `npx.cmd tsc --noEmit` alongside `npm run build` to verify types before finishing.
 2. **[2026-12-29] `bcryptjs` async APIs (`hash`/`compare`) call `setImmediate` and crash Next.js 14 Edge Runtime**
    Do instead: keep `bcrypt.hashSync` / `bcrypt.compareSync` in Edge routes (`runtime = "edge"`).
-3. **[2026-12-29] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline` responses in `.next/cache/fetch-cache/` and Edge bundles isolate module caches; Cloudflare Workers pre-`2024-11-11` throws on `cache: "no-store"`**
-   Do instead: keep `cache: "no-store"` in `lib/db.ts` and `lib/api-cache.ts` AND keep `"cache_option_enabled"` in `wrangler.toml` `compatibility_flags`; clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and verify `auth_sessions` directly in DB rather than per-route `Map` caches.
-4. **[2026-12-02] `lib/db.ts` `runMigrations` had an early `if (v >= 6) return;` guard that skipped newer migrations**
-   Do instead: bump the early-return constant in `runMigrations` alongside `schema_v` (now `15`), update both `SCHEMA` and `if (v < N)`, and verify Cloudflare Worker build outcome before calling live API changes shipped.
+3. **[2026-12-30] Next.js 14 caches `@libsql/client/web` `POST /v2/pipeline`, Edge bundles/isolates do NOT share module `Map` caches, and Workers pre-`2024-11-11` throws on `cache: "no-store"`**
+   Do instead: keep `cache: "no-store"` in `lib/db.ts`/`lib/api-cache.ts` AND `"cache_option_enabled"` in `wrangler.toml`; clear `ready = null` on init failure, use `INSERT OR IGNORE` in `createOwner`, and query `auth_sessions`/`_meta` feature flags directly in DB rather than per-bundle `Map` caches.
+4. **[2026-12-30] `lib/db.ts` `SCHEMA` runs before `runMigrations` and `runMigrations` skips old versions via an early-return guard**
+   Do instead: bump the early-return constant alongside `schema_v` (now `16`), put new columns in both `CREATE TABLE` and `if (v < N)`, and put indexes on pre-existing tables inside `if (v < N)` after `execAlter` (never only in `SCHEMA` if legacy DBs may lack the column).
+5. **[2026-12-30] Cloudflare Workers ignores `next.config.mjs` `headers()`**
+   Do instead: attach CSP/HSTS/X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy in `middleware.ts` (`withSec()`) and CDN static-asset `Cache-Control` rules in `public/_headers`.
 
 ## Shell & Command Reliability
 1. **[2026-11-30] PowerShell `Get-ChildItem -Recurse -Exclude node_modules` still traverses `node_modules` and unquoted `(app)` paths fail**

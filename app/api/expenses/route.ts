@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { getDb, featureOn } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { bustUser } from "@/lib/api-cache";
 import { sanitizeEntryInput, summarizeEntries, toExpensesCsv } from "@/lib/expenses";
@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const db = await getDb();
+  if (!(await featureOn(db, "expenses"))) return NextResponse.json({ error: "Expenses module is currently turned off" }, { status: 403 });
   const expenses = await db.all<any>(`${SELECT_SQL} WHERE user_id = ? ORDER BY spent_at DESC, id DESC`, user.id);
 
   if (new URL(req.url).searchParams.get("format") === "csv") {
@@ -43,6 +44,7 @@ export async function POST(req: NextRequest) {
 
   bustUser(user.id);
   const db = await getDb();
+  if (!(await featureOn(db, "expenses"))) return NextResponse.json({ error: "Expenses module is currently turned off" }, { status: 403 });
   const info = await db.run(
     "INSERT INTO expenses (user_id, type, title, amount, category, source, to_source, spent_at, notes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
     user.id,

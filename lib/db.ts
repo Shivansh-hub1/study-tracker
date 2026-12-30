@@ -43,6 +43,10 @@ const SCHEMA = [
     public_profile INTEGER NOT NULL DEFAULT 1,
     nominee_name TEXT NOT NULL DEFAULT '',
     nominee_email TEXT NOT NULL DEFAULT '',
+    totp_secret TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_backup_hashes TEXT NOT NULL DEFAULT '[]',
+    totp_last_step INTEGER NOT NULL DEFAULT -1,
     token_version INTEGER NOT NULL DEFAULT 0,
     last_active_at TEXT,
     created_at TEXT NOT NULL
@@ -65,6 +69,7 @@ const SCHEMA = [
     ended_at TEXT NOT NULL,
     duration_sec INTEGER NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
+    topic TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS goals (
@@ -272,9 +277,22 @@ const SCHEMA = [
     expires_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)`,
+  `CREATE TABLE IF NOT EXISTS error_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    level TEXT NOT NULL DEFAULT 'error',
+    route TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL,
+    stack TEXT NOT NULL DEFAULT '',
+    user_id INTEGER,
+    count INTEGER NOT NULL DEFAULT 1,
+    last_seen_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_error_logs_created ON error_logs(created_at)`,
 ];
 
-let ready: Promise<DB> | null = null;
+const globalForDb = globalThis as typeof globalThis & { __ffDbReady?: Promise<DB> | null };
 
 // Warm-instance caches: seeding is idempotent, so skip the re-check queries.
 const seededSettings = new Set<number>();
@@ -282,8 +300,13 @@ const seededDsa = new Set<string>();
 const seededWeb = new Set<string>();
 
 export function getDb(): Promise<DB> {
-  if (!ready) ready = init().catch((err) => { ready = null; throw err; });
-  return ready;
+  if (!globalForDb.__ffDbReady) {
+    globalForDb.__ffDbReady = init().catch((err) => {
+      globalForDb.__ffDbReady = null;
+      throw err;
+    });
+  }
+  return globalForDb.__ffDbReady;
 }
 
 const MIGRATIONS = [
@@ -311,7 +334,7 @@ async function execAlter(db: DB, sql: string) {
 }
 
 async function runMigrations(db: DB, v: number) {
-  if (v >= 15) return;
+  if (v >= 16) return;
   if (v < 1) {
     for (const sql of MIGRATIONS) await execAlter(db, sql);
   }
@@ -482,7 +505,32 @@ async function runMigrations(db: DB, v: number) {
       console.warn("[db] Could not create unique username index:", err);
     }
   }
-  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '15')");
+  if (v < 16) {
+    await execAlter(db, "ALTER TABLE users ADD COLUMN totp_secret TEXT");
+    await execAlter(db, "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0");
+    await execAlter(db, "ALTER TABLE users ADD COLUMN totp_backup_hashes TEXT NOT NULL DEFAULT '[]'");
+    await execAlter(db, "ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT -1");
+    await db.run(`CREATE TABLE IF NOT EXISTS error_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source TEXT NOT NULL,
+      level TEXT NOT NULL DEFAULT 'error',
+      route TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL,
+      stack TEXT NOT NULL DEFAULT '',
+      user_id INTEGER,
+      count INTEGER NOT NULL DEFAULT 1,
+      last_seen_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`);
+    await execAlter(db, "ALTER TABLE sessions ADD COLUMN topic TEXT NOT NULL DEFAULT ''");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_error_logs_created ON error_logs(created_at)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_sessions_user_topic ON sessions(user_id, topic)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_app_notifications_target ON app_notifications(target_user_id, id)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at)");
+    await db.run("CREATE INDEX IF NOT EXISTS idx_dpdp_grievances_status ON dpdp_grievances(status, id)");
+  }
+  await db.run("INSERT OR REPLACE INTO _meta (key, value) VALUES ('schema_v', '16')");
 }
 
 async function migrateIfNeeded(db: DB) {
@@ -536,6 +584,8 @@ async function initTurso(): Promise<DB> {
   const client = createClient({
     url: process.env.TURSO_DATABASE_URL!,
     authToken: process.env.TURSO_AUTH_TOKEN,
+    // Edge HTTP/2 connection reuse + bounded concurrency pool for Turso.
+    concurrency: 20,
     // Prevent Next.js 14 from caching Turso POST /v2/pipeline SQL responses in fetch-cache.
     fetch: (input: RequestInfo | URL, init?: RequestInit) =>
       globalThis.fetch(input, { ...init, cache: "no-store" }),
@@ -698,21 +748,27 @@ export async function deleteUserCascade(db: DB, userId: number) {
     try { await db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId); } catch {}
   }
   try { await db.run("DELETE FROM app_notifications WHERE target_user_id = ?", userId); } catch {}
+  try { await db.run("UPDATE error_logs SET user_id = NULL WHERE user_id = ?", userId); } catch {}
   await db.run("DELETE FROM users WHERE id = ?", userId);
   seededSettings.delete(userId);
 }
 
-const featureCache = new Map<string, { at: number; val: boolean }>();
-
-export function bustFeatureCache() {
-  featureCache.clear();
-}
+export const FEATURE_FLAG_KEYS = {
+  smartPlan: "smart_plan",
+  habits: "habits",
+  planner: "planner",
+  twoFactor: "two_factor",
+  studyRooms: "study_rooms",
+  expenses: "expenses",
+  publicProfiles: "public_profiles",
+} as const;
 
 export async function featureOn(db: any, key: string) {
-  const cached = featureCache.get(key);
-  if (cached && Date.now() - cached.at < 60_000) return cached.val;
+  // Optional zero-deploy kill-switch: FF_FLAG_TWO_FACTOR=0 overrides DB flag.
+  const envVal = process.env[`FF_FLAG_${key.toUpperCase()}`];
+  if (envVal === "0" || envVal === "false") return false;
+  if (envVal === "1" || envVal === "true") return true;
+  // Query _meta directly: Edge route bundles and Worker isolates do not share in-memory caches.
   const m = (await db.get("SELECT value FROM _meta WHERE key = ?", key)) as any;
-  const val = !m || m.value !== "0";
-  featureCache.set(key, { at: Date.now(), val });
-  return val;
+  return !m || m.value !== "0";
 }

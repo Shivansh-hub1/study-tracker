@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { getDb } from "@/lib/db";
-import { signToken, setAuthCookie } from "@/lib/auth";
+import { getDb, featureOn } from "@/lib/db";
+import { signToken, sign2faChallenge, setAuthCookie } from "@/lib/auth";
 import { limit, clientIp, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +16,14 @@ export async function POST(req: NextRequest) {
   if (!(await limit(`login:${ip}`, 30, 900)) || !(await limit(`login:${ip}:${em}`, 10, 900))) return tooMany(900);
   if (pw.length > 128) return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
   const db = await getDb();
-  const user = (await db.get("SELECT id, password_hash FROM users WHERE email = ?", em)) as any;
+  const user = (await db.get("SELECT id, password_hash, totp_enabled FROM users WHERE email = ?", em)) as any;
   // compareSync: bcryptjs async calls setImmediate, which crashes the Edge runtime.
   if (!user || !bcrypt.compareSync(pw, user.password_hash)) {
     return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+  }
+  if (user.totp_enabled && (await featureOn(db, "two_factor"))) {
+    const challengeToken = await sign2faChallenge(user.id);
+    return NextResponse.json({ requires2fa: true, challengeToken });
   }
   db.run("UPDATE users SET last_active_at = ? WHERE id = ?", new Date().toISOString(), user.id).catch(() => {});
   const token = await signToken(user.id);
