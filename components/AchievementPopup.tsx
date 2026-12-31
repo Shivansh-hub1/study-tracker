@@ -102,7 +102,7 @@ export default function AchievementPopup() {
 
   // Poll every 15s for new unlocks (when session logged)
   useEffect(() => {
-    const t = setInterval(checkNew, 15000);
+    const t = setInterval(() => { if (!document.hidden) checkNew(); }, 60000);
     return () => clearInterval(t);
   }, [checkNew]);
 

@@ -10,14 +10,15 @@ const STATIC_ROUTES: Array<{
   changeFrequency: "weekly" | "monthly" | "yearly";
   priority: number;
 }> = [
-  { path: "", lastModified: "2026-12-30", changeFrequency: "weekly", priority: 1.0 },
-  { path: "/dsa-tracker", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/webdev-tracker", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/study-tracker", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/timer", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.85 },
+  { path: "", lastModified: "2026-12-31", changeFrequency: "weekly", priority: 1.0 },
+  { path: "/jee-tracker", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/dsa-tracker", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/webdev-tracker", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/study-tracker", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/timer", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.85 },
   { path: "/blog", lastModified: "2026-12-30", changeFrequency: "weekly", priority: 0.85 },
-  { path: "/about", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.75 },
-  { path: "/pricing.md", lastModified: "2026-12-30", changeFrequency: "monthly", priority: 0.6 },
+  { path: "/about", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.75 },
+  { path: "/pricing.md", lastModified: "2026-12-31", changeFrequency: "monthly", priority: 0.6 },
   { path: "/privacy", lastModified: "2026-10-15", changeFrequency: "yearly", priority: 0.4 },
   { path: "/terms", lastModified: "2026-10-15", changeFrequency: "yearly", priority: 0.4 },
 ];

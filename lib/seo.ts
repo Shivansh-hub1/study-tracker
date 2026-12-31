@@ -7,12 +7,17 @@ export const SITE_ALTERNATE_NAMES = [
   "FocusFlow Tracker",
   "Focus Flow DSA Tracker",
   "FocusFlow DSA Tracker",
+  "FocusFlow JEE Tracker",
   "DSA Tracker",
   "Web Dev Tracker",
+  "JEE Tracker",
+  "Study Track",
+  "Focus Counter",
   "Focus Flow Study Tracker",
+  "FocusFlow by Shivansh Vishwakarma",
 ];
 export const SITE_DESCRIPTION =
-  "FocusFlow (Focus Flow) is the free study tracker and focus timer for students and developers. Track DSA problem solving with our structured DSA tracker, follow full-stack web dev roadmaps, master SM-2 spaced revision, and build lasting study streaks.";
+  "FocusFlow (Focus Flow) is a free study tracker, JEE tracker, and focus timer built by Shivansh Vishwakarma for students and developers. Track DSA & Web Dev roadmaps, JEE Physics/Chemistry/Maths progress, SM-2 spaced revision, and focus streaks.";
 
 export const CANONICAL_SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ||
@@ -20,9 +25,10 @@ export const CANONICAL_SITE_URL =
   (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "https://shivanshdev.qzz.io");
 
 export const AUTHOR_INFO = {
-  name: "Shivansh",
+  name: "Shivansh Vishwakarma",
+  alternateName: ["Shivansh"],
   role: "Full-Stack Developer & Creator of FocusFlow",
-  bio: "Full-stack software developer and student. Built FocusFlow to give learners a powerful, 100% free study ecosystem with Pomodoro timers, structured DSA & WebDev roadmaps, SM-2 spaced repetition, and real-time habit tracking.",
+  bio: "Full-stack software developer and student. Built FocusFlow to give learners a fast, free study workspace with Pomodoro timers, focus counters, structured JEE, DSA & WebDev roadmaps, SM-2 spaced repetition, and habit heatmaps.",
   url: "https://github.com/Shivansh-hub1",
   avatar: "/icon-192.webp",
 };
@@ -32,15 +38,22 @@ export const SITE_KEYWORDS = [
   "FocusFlow",
   "Focus Flow tracker",
   "FocusFlow tracker",
+  "study tracker",
+  "best study tracker",
+  "free study tracker",
+  "study track",
+  "jee tracker",
+  "jee study tracker",
   "DSA tracker",
   "DSA practice tracker",
   "DSA roadmap",
   "web dev tracker",
   "web development tracker",
   "web development roadmap",
-  "study tracker",
-  "free study tracker",
   "focus timer",
+  "focus counter",
+  "timer",
+  "online timer",
   "pomodoro timer",
   "spaced repetition SM-2",
   "revision planner",
@@ -51,6 +64,8 @@ export const SITE_KEYWORDS = [
   "developer productivity",
   "LeetCode tracker",
   "coding tracker",
+  "shivansh vishwakarma",
+  "shivansh vishwakarma focusflow",
 ];
 
 /** Absolute base URL of the current request (correct on localhost and production). */

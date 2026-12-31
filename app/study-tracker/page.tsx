@@ -48,7 +48,7 @@ export function generateMetadata(): Metadata {
 const FAQS = [
   {
     q: "Who created FocusFlow (Your Study Tracker)?",
-    a: "FocusFlow was created and engineered by Shivansh, a full-stack software engineer who built it as a distraction-free study operating system combining Pomodoro timers, DSA and WebDev roadmaps, and spaced repetition."
+    a: "FocusFlow was created and engineered by Shivansh Vishwakarma, a full-stack developer and student who built it as a distraction-free study workspace combining Pomodoro timers, JEE, DSA and WebDev roadmaps, and spaced repetition."
   },
   {
     q: "What is FocusFlow (Your Study Tracker)?",
@@ -88,14 +88,15 @@ const jsonLd = {
       operatingSystem: "Web",
       url: `${CANONICAL_SITE_URL}/study-tracker`,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      author: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: "Shivansh", url: AUTHOR_INFO.url },
-      creator: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: "Shivansh" },
+      author: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: AUTHOR_INFO.name, alternateName: AUTHOR_INFO.alternateName, url: AUTHOR_INFO.url },
+      creator: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: AUTHOR_INFO.name },
       featureList: "Focus timer, Pomodoro, DSA roadmap, WebDev roadmap, Spaced repetition revision, Consistency heatmap, XP rewards",
     },
     {
       "@type": "Person",
       "@id": `${CANONICAL_SITE_URL}/#author`,
-      name: "Shivansh",
+      name: AUTHOR_INFO.name,
+      alternateName: AUTHOR_INFO.alternateName,
       jobTitle: AUTHOR_INFO.role,
       description: AUTHOR_INFO.bio,
       url: AUTHOR_INFO.url,
@@ -249,9 +250,10 @@ export default function StudyTrackerPage() {
         </main>
 
         <footer className="land-footer">
-          <p><strong>Focus<span className="land-logo-flow">Flow</span></strong> — Deep-focus study tracker created by <strong>Shivansh</strong>.</p>
+          <p><strong>Focus<span className="land-logo-flow">Flow</span></strong> — Deep-focus study tracker created by <strong>{AUTHOR_INFO.name}</strong>.</p>
           <nav aria-label="Footer">
             <Link href="/about">About</Link>
+            <Link href="/jee-tracker">JEE Tracker</Link>
             <Link href="/dsa-tracker">DSA Tracker</Link>
             <Link href="/webdev-tracker">WebDev Tracker</Link>
             <Link href="/study-tracker">Study Tracker</Link>

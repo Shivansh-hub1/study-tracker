@@ -68,7 +68,7 @@ const DSA_MODULES = [
 const FAQS = [
   {
     q: "Who created the FocusFlow DSA Tracker?",
-    a: "The FocusFlow DSA Tracker was created and built by Shivansh, a full-stack software engineer who designed it to eliminate the chaos of disjointed spreadsheets and help developers consistently master algorithms."
+    a: "The FocusFlow DSA Tracker was created and built by Shivansh Vishwakarma, a full-stack software developer who designed it to eliminate the chaos of disjointed spreadsheets and help learners consistently master algorithms."
   },
   {
     q: "What is a DSA Tracker and why do I need one?",
@@ -108,14 +108,15 @@ const jsonLd = {
       operatingSystem: "Web",
       url: `${CANONICAL_SITE_URL}/dsa-tracker`,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      author: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: "Shivansh", url: AUTHOR_INFO.url },
-      creator: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: "Shivansh" },
+      author: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: AUTHOR_INFO.name, alternateName: AUTHOR_INFO.alternateName, url: AUTHOR_INFO.url },
+      creator: { "@type": "Person", "@id": `${CANONICAL_SITE_URL}/#author`, name: AUTHOR_INFO.name },
       featureList: "18-module structured roadmap, SM-2 spaced repetition revision, focus timer integration, streak tracking, consistency heatmaps",
     },
     {
       "@type": "Person",
       "@id": `${CANONICAL_SITE_URL}/#author`,
-      name: "Shivansh",
+      name: AUTHOR_INFO.name,
+      alternateName: AUTHOR_INFO.alternateName,
       jobTitle: AUTHOR_INFO.role,
       description: AUTHOR_INFO.bio,
       url: AUTHOR_INFO.url,
@@ -279,9 +280,10 @@ export default function DsaTrackerPage() {
         </main>
 
         <footer className="land-footer">
-          <p><strong>Focus<span className="land-logo-flow">Flow</span></strong> — Deep-focus study tracker created by <strong>Shivansh</strong>.</p>
+          <p><strong>Focus<span className="land-logo-flow">Flow</span></strong> — Deep-focus study tracker created by <strong>{AUTHOR_INFO.name}</strong>.</p>
           <nav aria-label="Footer">
             <Link href="/about">About</Link>
+            <Link href="/jee-tracker">JEE Tracker</Link>
             <Link href="/dsa-tracker">DSA Tracker</Link>
             <Link href="/webdev-tracker">WebDev Tracker</Link>
             <Link href="/study-tracker">Study Tracker</Link>

@@ -330,13 +330,14 @@ export default async function Home() {
 
         <footer className="land-footer">
           <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <p><strong>Focus<span className="land-logo-flow">Flow</span> (Focus Flow)</strong> — Free DSA Tracker &amp; Deep-Focus Study Workspace.</p>
+            <p><strong>Focus<span className="land-logo-flow">Flow</span> (Focus Flow)</strong> — Free Study, JEE &amp; DSA Tracker by <strong>Shivansh Vishwakarma</strong>.</p>
             <a href="https://fazier.com/launches/shivanshdev.qzz.io" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", lineHeight: 0 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&theme=neutral" width={120} height={51} alt="Fazier badge" style={{ height: "auto" }} />
             </a>
           </div>
           <nav aria-label="Footer">
+            <Link href="/jee-tracker">JEE Tracker</Link>
             <Link href="/dsa-tracker">DSA Tracker</Link>
             <Link href="/webdev-tracker">WebDev Tracker</Link>
             <Link href="/study-tracker">Study Tracker</Link>

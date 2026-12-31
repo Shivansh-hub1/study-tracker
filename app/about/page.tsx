@@ -38,7 +38,7 @@ const ABOUT_FAQS = [
   },
   {
     q: "Who builds and maintains FocusFlow?",
-    a: "FocusFlow is built and maintained by Shivansh, a full-stack software engineer who uses the application daily for DSA sprints, system design prep, and spaced repetition learning."
+    a: "FocusFlow is built and maintained by Shivansh Vishwakarma (Shivansh), a full-stack software developer and student who uses the application daily for JEE prep, DSA sprints, and spaced repetition learning."
   },
   {
     q: "How does FocusFlow keep user data private?",
@@ -60,6 +60,7 @@ const jsonLd = {
       "@type": "Person",
       "@id": `${CANONICAL_SITE_URL}/#author`,
       name: AUTHOR_INFO.name,
+      alternateName: AUTHOR_INFO.alternateName,
       jobTitle: AUTHOR_INFO.role,
       url: AUTHOR_INFO.url,
       sameAs: [AUTHOR_INFO.url],
@@ -172,7 +173,7 @@ export default function AboutPage() {
               <article className="card land-card">
                 <span className="land-ico"><Code2 size={20} /></span>
                 <h3>Open & Private</h3>
-                <p>Your study history is stored in local SQLite/IndexedDB. Export anytime as CSV or JSON. Zero tracking.</p>
+                <p>Your study history is synced to your authenticated Turso (libSQL) cloud database with offline PWA caching. Export anytime as CSV or JSON with zero ad tracking.</p>
               </article>
               <article className="card land-card">
                 <span className="land-ico"><Users size={20} /></span>
@@ -206,6 +207,7 @@ export default function AboutPage() {
           <p><strong>Focus<span className="glow-text">Flow</span></strong> — Deep-focus study tracker.</p>
           <nav aria-label="Footer">
             <Link href="/about">About</Link>
+            <Link href="/jee-tracker">JEE Tracker</Link>
             <Link href="/dsa-tracker">DSA Tracker</Link>
             <Link href="/webdev-tracker">WebDev Tracker</Link>
             <Link href="/study-tracker">Study Tracker</Link>

@@ -9,7 +9,7 @@ if (self.location.hostname !== "shivanshdev.qzz.io" && self.location.hostname.en
     );
   });
 } else {
-  const CACHE_NAME = "focusflow-v13";
+  const CACHE_NAME = "focusflow-v14";
   const PUBLIC_PRECACHE = [
     "/",
     "/timer",

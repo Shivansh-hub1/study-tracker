@@ -13,6 +13,7 @@ const HOST = new URL(CANONICAL_SITE_URL).host;
 const URLS = [
   `${CANONICAL_SITE_URL}/`,
   `${CANONICAL_SITE_URL}/timer`,
+  `${CANONICAL_SITE_URL}/jee-tracker`,
   `${CANONICAL_SITE_URL}/dsa-tracker`,
   `${CANONICAL_SITE_URL}/webdev-tracker`,
   `${CANONICAL_SITE_URL}/study-tracker`,

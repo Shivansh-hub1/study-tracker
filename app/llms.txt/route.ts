@@ -23,13 +23,15 @@ export async function GET(req: NextRequest) {
 ## Core Capabilities
 - **DSA Tracker**: 18 structured Data Structures & Algorithms modules from Big-O and Arrays to Graphs, Dynamic Programming, and Bit Manipulation.
 - **Web Dev Tracker**: 18 full-stack modules covering semantic HTML5, CSS Grid, TypeScript, React, Next.js, SQL, Auth, Testing, and Deployment.
-- **Focus Timer**: Pomodoro, countdown, and stopwatch timers with background clock tracking, lap markers, and automatic subject logging.
+- **Focus Timer & Counter**: Pomodoro, countdown, and stopwatch timers with background clock tracking, lap markers, and automatic subject logging.
+- **JEE Tracker**: Subject-level tracking for Physics, Chemistry, and Maths with cross-midnight timetables, SM-2 formula/PYQ revision, and consistency heatmaps.
 - **SM-2 Spaced Repetition**: Automated active-recall intervals scheduling overdue concepts onto the daily queue.
 - **Analytics & Sharing**: 20-week consistency heatmaps, weekly deltas, achievements, and downloadable PNG profile share cards.
 
 ## Core Product Pages
 - [Home](${base}/): Product overview, comparison table, FAQ, and free signup.
-- [Focus Timer (Guest Ready)](${base}/timer): Start Pomodoro, countdown, or stopwatch sessions immediately without an account.
+- [Focus Timer & Counter (Guest Ready)](${base}/timer): Start Pomodoro, countdown, or stopwatch sessions immediately without an account.
+- [JEE Tracker](${base}/jee-tracker): Free JEE Main & Advanced study tracker for Physics, Chemistry, and Maths with cross-midnight timetables.
 - [DSA Tracker](${base}/dsa-tracker): 18-module Data Structures & Algorithms roadmap and revision guide.
 - [Web Dev Tracker](${base}/webdev-tracker): 18-module full-stack Web Development roadmap tracker.
 - [Study Tracker](${base}/study-tracker): Unified study tracking, streak heatmaps, and spaced repetition overview.

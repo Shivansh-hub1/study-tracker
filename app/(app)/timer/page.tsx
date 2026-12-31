@@ -235,9 +235,12 @@ export default function TimersPage() {
 
   const [isRefreshingJourney, setIsRefreshingJourney] = useState(false);
   const prevJourneyCurrentRef = useRef(journeyCurrent);
+  const lastRefreshRef = useRef(0);
 
   const refreshJourney = useCallback(
-    async (manual = false) => {
+    async (manual = false, force = false) => {
+      if (!manual && !force && Date.now() - lastRefreshRef.current < 30_000) return;
+      lastRefreshRef.current = Date.now();
       setIsRefreshingJourney(true);
       bustCache("/api/dsa");
       bustCache("/api/webdev");
@@ -293,7 +296,7 @@ export default function TimersPage() {
   // Listen for session saved events across tabs/modals to refresh topic
   useEffect(() => {
     const onSessionSaved = () => {
-      refreshJourney();
+      refreshJourney(false, true);
     };
     window.addEventListener("ff:session-saved", onSessionSaved);
     return () => window.removeEventListener("ff:session-saved", onSessionSaved);
@@ -316,9 +319,10 @@ export default function TimersPage() {
 
   useEffect(() => {
     if (p.status !== "running") return;
-    const t = setInterval(() => setNow(Date.now()), 250);
+    // Tick once/sec in timed modes (500ms in stopwatch) to cut full-page re-renders by ~75%
+    const t = setInterval(() => setNow(Date.now()), mode === "stopwatch" ? 500 : 1000);
     return () => clearInterval(t);
-  }, [p.status]);
+  }, [p.status, mode]);
 
   const isTimed = mode !== "stopwatch";
   const remaining = isTimed
@@ -353,7 +357,6 @@ export default function TimersPage() {
         toast(r?._queued ? `No internet — ${fmtClock(seconds)} saved, will sync` : `Logged ${fmtClock(seconds)} of focus`, "success");
         if (!r?._queued && (shopData?.items || []).some((i: any) => i.key === "confetti" && i.owned)) burstConfetti();
         if (!r?._queued) { try { window.dispatchEvent(new Event("ff:session-saved")); } catch {} }
-        await refreshJourney();
       } catch {}
     },
     [p.subjectId, p.phase, p.topic, selLecture?.title, toast, shopData, refreshJourney]
@@ -600,7 +603,6 @@ export default function TimersPage() {
           border: 1px solid var(--border);
           border-radius: 28px;
           box-shadow: var(--shadow), 0 0 0 1px rgba(255,255,255,0.04) inset;
-          backdrop-filter: blur(20px);
           overflow: hidden;
           position: relative;
         }
@@ -699,16 +701,19 @@ export default function TimersPage() {
                 <stop offset="0%" stopColor="var(--accent)" />
                 <stop offset="100%" stopColor="var(--accent-2)" />
               </linearGradient>
-              <filter id="glow">
-                <feGaussianBlur stdDeviation="6" result="coloredBlur"/>
-                <feMerge>
-                  <feMergeNode in="coloredBlur"/>
-                  <feMergeNode in="SourceGraphic"/>
-                </feMerge>
-              </filter>
             </defs>
             {/* Track */}
             <circle cx={150} cy={150} r={R} fill="none" stroke="var(--border)" strokeWidth={12} opacity={0.6} />
+            {/* Zero-blur soft outer halo when running (avoids costly feGaussianBlur every tick) */}
+            {p.status === "running" && (
+              <circle
+                cx={150} cy={150} r={R} fill="none"
+                stroke={isTimed && mode === "pomodoro" ? curPhaseMeta.color : "url(#ringGrad)"}
+                strokeWidth={22} strokeLinecap="round" strokeDasharray={C} opacity={0.18}
+                strokeDashoffset={C * (1 - (isTimed ? Math.min(1, Math.max(0, pct)) : ((swElapsed / 60000) % 1)))}
+                style={{ transition: "stroke-dashoffset 0.5s linear" }}
+              />
+            )}
             {/* Progress */}
             {isTimed ? (
               <circle
@@ -716,12 +721,12 @@ export default function TimersPage() {
                 stroke={mode === "pomodoro" ? curPhaseMeta.color : "url(#ringGrad)"}
                 strokeWidth={12} strokeLinecap="round" strokeDasharray={C}
                 strokeDashoffset={C * (1 - Math.min(1, Math.max(0, pct)))}
-                style={{ transition: "stroke-dashoffset 0.4s cubic-bezier(0.4,0,0.2,1)", filter: p.status === "running" ? "url(#glow)" : "none" }}
+                style={{ transition: "stroke-dashoffset 0.5s cubic-bezier(0.4,0,0.2,1)" }}
               />
             ) : (
               <circle cx={150} cy={150} r={R} fill="none" stroke="url(#ringGrad)" strokeWidth={12} strokeLinecap="round"
                 strokeDasharray={C} strokeDashoffset={C * (1 - ((swElapsed / 60000) % 1))}
-                style={{ transition: "stroke-dashoffset 0.3s linear", filter: p.status === "running" ? "url(#glow)" : "none" }}
+                style={{ transition: "stroke-dashoffset 0.4s linear" }}
               />
             )}
           </svg>
@@ -735,7 +740,6 @@ export default function TimersPage() {
                 width: 6, height: 6, borderRadius: "50%",
                 background: p.status === "running" ? "#10b981" : p.status === "paused" ? "#f59e0b" : "var(--border)",
                 boxShadow: p.status === "running" ? "0 0 8px #10b981" : "none",
-                animation: p.status === "running" ? "pulseGlow 1.5s infinite" : "none",
               }} />
               <span style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.06 }}>
                 {p.status === "running" ? (mode === "stopwatch" ? "Tracking" : `${curPhaseMeta.label || "Focusing"} • ${Math.ceil(remaining/60000)}m left`) : p.status === "paused" ? "Paused" : "Ready to focus"}
@@ -760,7 +764,7 @@ export default function TimersPage() {
           {mode === "stopwatch" ? (
             <>
               {p.status === "running" ? (
-                <button className="btn btn-primary btn-lg pulse" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Pause size={20} /> Pause</button>
+                <button className="btn btn-primary btn-lg" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Pause size={20} /> Pause</button>
               ) : (
                 <button className="btn btn-primary btn-lg" onClick={start} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, background: "var(--accent-grad)", boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Play size={20} /> {p.accumMs > 0 ? "Resume" : "Start Focus"}</button>
               )}
@@ -774,7 +778,7 @@ export default function TimersPage() {
           ) : (
             <>
               {p.status === "running" ? (
-                <button className="btn btn-primary btn-lg pulse" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow)" }}><Pause size={20} /> Pause</button>
+                <button className="btn btn-primary btn-lg" onClick={pause} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, boxShadow: "var(--glow)" }}><Pause size={20} /> Pause</button>
               ) : (
                 <button className="btn btn-primary btn-lg" onClick={start} style={{ minWidth: 160, borderRadius: 16, padding: "14px 28px", fontSize: 16, fontWeight: 800, background: "var(--accent-grad)", boxShadow: "var(--glow), 0 8px 24px -8px var(--accent)" }}><Play size={20} /> {p.status === "paused" ? "Resume" : "Start Focus"}</button>
               )}

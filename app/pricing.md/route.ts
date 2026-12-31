@@ -7,14 +7,16 @@ export async function GET(req: NextRequest) {
   const base = new URL(req.url).origin;
   const md = `# Pricing — FocusFlow (Focus Flow)
 
-Last verified: 2026-12-30
+Last verified: 2026-12-31
 
 ## Free Forever
 - **Price**: $0/month (no credit card required, no trials, no ads)
+- **Creator**: Shivansh Vishwakarma (https://github.com/Shivansh-hub1)
 - **Limits**: Unlimited focus timer sessions, unlimited subjects, full 18-module DSA & WebDev roadmaps, unlimited study streaks and SM-2 revisions
 - **Guest Access**: Focus timer available without creating an account at ${base}/timer
 - **Included Features**:
-  - Pomodoro, countdown, and stopwatch focus timers with background tracking
+  - Pomodoro, countdown, and stopwatch focus timers & counters with background tracking
+  - JEE study tracking (Physics, Chemistry, Maths) with cross-midnight timetables
   - 18-module DSA tracker with SM-2 spaced repetition revision queue
   - 18-module full-stack WebDev roadmap tracker
   - GitHub-style 20-week study consistency heatmaps & weekly analytics
@@ -28,7 +30,8 @@ Last verified: 2026-12-30
 
 ## Key URLs
 - Home: ${base}/
-- Free Timer (no signup): ${base}/timer
+- Free Timer & Counter (no signup): ${base}/timer
+- JEE Tracker: ${base}/jee-tracker
 - DSA Tracker: ${base}/dsa-tracker
 - WebDev Tracker: ${base}/webdev-tracker
 - Study Tracker: ${base}/study-tracker

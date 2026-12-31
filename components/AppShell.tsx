@@ -184,6 +184,7 @@ export default function AppShell({ user, children, staleSession = false }: { use
     } catch {}
     const timer = setTimeout(() => {
       if (!navigator.onLine) return;
+      if ((navigator as any).connection?.saveData) return;
       try { sessionStorage.setItem("ff_prewarm_v10", "1"); } catch {}
       try {
         navigator.serviceWorker?.ready?.then((reg) => {
@@ -201,7 +202,7 @@ export default function AppShell({ user, children, staleSession = false }: { use
         "/api/webdev",
         "/api/settings",
       ]);
-    }, 1800);
+    }, 3500);
     return () => clearTimeout(timer);
   }, [user.role]);
   const toggleSound = () => {
@@ -210,8 +211,15 @@ export default function AppShell({ user, children, staleSession = false }: { use
     setSoundEnabled(next);
     if (next) playSound("pop");
   };
-  const now = new Date();
-  const daysLeft = Math.ceil((new Date(now.getFullYear() + 1, 0, 1).getTime() - now.getTime()) / 86400000);
+  const [dateMeta, setDateMeta] = useState<{ label: string; daysLeft: number; year: number } | null>(null);
+  useEffect(() => {
+    const n = new Date();
+    setDateMeta({
+      label: n.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }),
+      daysLeft: Math.ceil((new Date(n.getFullYear() + 1, 0, 1).getTime() - n.getTime()) / 86400000),
+      year: n.getFullYear(),
+    });
+  }, []);
   const ownedItem = (key: string) => (shopData?.items || []).some((i: any) => i.key === key && i.owned);
   const avatarItem = flair.avatar ? (shopData?.items || []).find((i: any) => i.key === flair.avatar && i.owned) : null;
   const titleItem = flair.title ? (shopData?.items || []).find((i: any) => i.key === flair.title && i.owned) : null;
@@ -755,9 +763,11 @@ export default function AppShell({ user, children, staleSession = false }: { use
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1>{NAV.find((n) => pathname.startsWith(n.href))?.label ?? (pathname.startsWith("/admin") ? "Admin Panel" : "FocusFlow")}</h1>
             <div className="sub">
-              <span suppressHydrationWarning>{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
-              {showDaysLeft && (
-                <span className="badge" suppressHydrationWarning style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)", whiteSpace: "nowrap", flexShrink: 0 }}>{daysLeft} days left in {now.getFullYear()}</span>
+              <span>{dateMeta ? dateMeta.label : "\u00a0"}</span>
+              {showDaysLeft && dateMeta && (
+                <span className="badge" style={{ fontSize: 11, padding: "1px 8px", background: "var(--accent-soft)", color: "var(--accent)", whiteSpace: "nowrap", flexShrink: 0 }}>
+                  {dateMeta.daysLeft} {dateMeta.daysLeft === 1 ? "day" : "days"} left in {dateMeta.year}
+                </span>
               )}
             </div>
           </div>

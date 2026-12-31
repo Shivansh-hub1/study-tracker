@@ -31,6 +31,7 @@ const DISALLOWED_ROUTES = [
 const ALLOWED_ROUTES = [
   "/",
   "/timer",
+  "/jee-tracker",
   "/dsa-tracker",
   "/webdev-tracker",
   "/study-tracker",
