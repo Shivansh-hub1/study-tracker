@@ -42,6 +42,13 @@ export interface AppNotification {
 }
 
 export type MobileNavStyle = "floating" | "classic";
+export type ToastTone = "info" | "success" | "warn" | "error";
+
+export interface ToastMessage {
+  id: number;
+  message: string;
+  tone: ToastTone;
+}
 
 export interface UiPrefsState {
   navStyle: MobileNavStyle;
@@ -106,6 +113,9 @@ interface AppContextValue {
   syncOffline: () => Promise<number>;
   syncTick: number;
   bumpSync: () => void;
+  toast: ToastMessage | null;
+  showToast: (message: string, tone?: ToastTone) => void;
+  dismissToast: () => void;
   login: (email: string, password: string) => Promise<void>;
   signup: (name: string, email: string, password: string, opts?: { dpdpConsent?: boolean; emailConsent?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
@@ -133,7 +143,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncTick, setSyncTick] = useState(0);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const syncNoticeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((message: string, tone: ToastTone = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), message, tone });
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (syncNoticeTimerRef.current) clearTimeout(syncNoticeTimerRef.current);
+    };
+  }, []);
 
   const showSyncNotice = useCallback((msg: string) => {
     setSyncNotice(msg);
@@ -529,6 +559,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncOffline,
         syncTick,
         bumpSync,
+        toast,
+        showToast,
+        dismissToast,
         login,
         signup,
         logout,

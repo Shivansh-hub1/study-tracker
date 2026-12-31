@@ -1,15 +1,15 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Alert } from "react-native";
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity, TextInput, Alert, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context";
-import { api, tzOffsetMin } from "../api";
+import { api, PUBLIC_URL, tzOffsetMin } from "../api";
 import { useSWR } from "../swr";
 import { fmtMinutes, getFlairIconName, TABULAR, timeAgo } from "../theme";
 import {
-  BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
-  IconBtn, ProgressBar, ScreenHeader, SectionTitle, StatTile, UserAvatar,
+  AnimatedEntrance, BadgePill, BottomSheetModal, Btn, Card, Chip, EmptyState, FocusLogo,
+  IconBtn, PressableScale, ProgressBar, ScreenHeader, SectionTitle, StatTile, UserAvatar,
 } from "../ui";
 
 const GOAL_KINDS = [
@@ -23,11 +23,12 @@ export function DashboardScreen() {
   const nav = useNavigation<any>();
   const {
     theme, user, flair, uiPrefs, queuedCount, syncOffline, syncTick,
-    notifications, unreadCount, refreshNotifications, markNotificationsRead,
+    notifications, unreadCount, refreshNotifications, markNotificationsRead, showToast,
   } = useApp();
   const [freezeBusy, setFreezeBusy] = useState(false);
 
   const [notifModal, setNotifModal] = useState(false);
+  const [shareModal, setShareModal] = useState(false);
   const [goalModal, setGoalModal] = useState(false);
   const [gTitle, setGTitle] = useState("");
   const [gKind, setGKind] = useState<string>("daily_minutes");
@@ -73,10 +74,12 @@ export function DashboardScreen() {
               }
             : prev
         , { revalidate: false });
+        showToast("Streak freeze queued offline", "warn");
       } else {
         dashSwr.mutate((prev: any) =>
           prev ? { ...prev, stock: res.stock, frozenToday: res.frozenToday } : prev
         );
+        showToast(res.frozenToday ? "Today frozen — streak protected" : "Streak freeze removed", "success");
       }
     } catch (e: any) {
       Alert.alert("Streak Freeze", e?.message || "Cannot update freeze");
@@ -101,7 +104,7 @@ export function DashboardScreen() {
       dashSwr.mutate((prev: any) =>
         prev ? { ...prev, goals: [created, ...(prev.goals || [])] } : prev
       , { revalidate: !res?._queued });
-      if (res?._queued) Alert.alert("Saved Offline", "Goal queued and will sync when back online.");
+      showToast(res?._queued ? "Goal queued offline" : "Study goal added", res?._queued ? "warn" : "success");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to add goal");
     } finally {
@@ -187,6 +190,11 @@ export function DashboardScreen() {
                 />
               ) : null}
               <IconBtn
+                icon="share-social-outline"
+                label="Share progress card"
+                onPress={() => setShareModal(true)}
+              />
+              <IconBtn
                 icon="notifications-outline"
                 badge={unreadCount > 0}
                 label="Notifications"
@@ -197,9 +205,10 @@ export function DashboardScreen() {
                 label="Open Settings"
                 onPress={() => nav.navigate("More", { screen: "Settings" })}
               />
-              <TouchableOpacity
+              <PressableScale
                 onPress={() => nav.navigate("Timer")}
-                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Open Focus Timer"
                 style={{
                   height: 44, backgroundColor: theme.accent, borderRadius: 14,
                   paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5,
@@ -207,7 +216,7 @@ export function DashboardScreen() {
               >
                 <Ionicons name="play" size={14} color={theme.onAccent} />
                 <Text style={{ color: theme.onAccent, fontWeight: "700", fontSize: 13.5 }}>Focus</Text>
-              </TouchableOpacity>
+              </PressableScale>
             </>
           }
         />
@@ -223,7 +232,7 @@ export function DashboardScreen() {
                 variant="primary"
                 onPress={async () => {
                   const n = await syncOffline();
-                  Alert.alert("Synced", `Uploaded ${n} session(s).`);
+                  showToast(`Synced ${n} offline change${n === 1 ? "" : "s"}`, "success");
                   onRefresh();
                 }}
                 style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
@@ -232,12 +241,33 @@ export function DashboardScreen() {
           </Card>
         )}
 
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <StatTile label="TODAY" value={fmtMinutes(todayMin)} sub={`${Math.round(dailyRatio * 100)}% of ${dailyTargetMin}m`} icon="time" color={theme.accent} />
-          <StatTile label="STREAK" value={`${stats?.streak || 0}d`} sub={`${dash?.stock ?? 0} freeze`} icon="flame" color={theme.warn} />
-          <StatTile label="WEEK" value={fmtMinutes(stats?.weekMin || 0)} sub={`${stats?.weekSessions || 0} runs`} icon="calendar" color={theme.success} />
-        </View>
+        <AnimatedEntrance delay={0}>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <StatTile label="TODAY" value={fmtMinutes(todayMin)} sub={`${Math.round(dailyRatio * 100)}% of ${dailyTargetMin}m`} icon="time" color={theme.accent} />
+            <StatTile label="STREAK" value={`${stats?.streak || 0}d`} sub={`${dash?.stock ?? 0} freeze`} icon="flame" color={theme.warn} />
+            <StatTile label="WEEK" value={fmtMinutes(stats?.weekMin || 0)} sub={`${stats?.weekSessions || 0} runs`} icon="calendar" color={theme.success} />
+          </View>
+        </AnimatedEntrance>
 
+        <AnimatedEntrance delay={40}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {[
+              { label: "25m Sprint", icon: "flash-outline" as const, params: { presetMinutes: 25, autoStart: true, presetNonce: Date.now() } },
+              { label: "50m Deep", icon: "flame-outline" as const, params: { presetMinutes: 50, autoStart: true, presetNonce: Date.now() } },
+              { label: "90m Ultra", icon: "hourglass-outline" as const, params: { presetMinutes: 90, autoStart: true, presetNonce: Date.now() } },
+              { label: "Stopwatch", icon: "stopwatch-outline" as const, params: { presetMode: "stopwatch", autoStart: true, presetNonce: Date.now() } },
+            ].map((q) => (
+              <Chip
+                key={q.label}
+                label={q.label}
+                icon={q.icon}
+                onPress={() => nav.navigate("Timer", { ...q.params, presetNonce: Date.now() })}
+              />
+            ))}
+          </ScrollView>
+        </AnimatedEntrance>
+
+        <AnimatedEntrance delay={80}>
         <Card elevated>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5 }}>
@@ -263,6 +293,33 @@ export function DashboardScreen() {
             />
           </View>
         </Card>
+        </AnimatedEntrance>
+
+        {(stats?.heat?.length || 0) > 0 && (
+          <AnimatedEntrance delay={120}>
+            <Card>
+              <SectionTitle
+                title="12-Week Consistency"
+                right={
+                  <TouchableOpacity onPress={() => nav.navigate("More", { screen: "Analytics" })} hitSlop={8}>
+                    <Text style={{ color: theme.accentText, fontWeight: "700", fontSize: 12.5 }}>Analytics</Text>
+                  </TouchableOpacity>
+                }
+              />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+                {(stats.heat as Array<{ date: string; minutes: number; frozen?: boolean }>).slice(-84).map((d) => {
+                  const bg = d.frozen
+                    ? "#38bdf8"
+                    : d.minutes >= 180 ? theme.accent
+                    : d.minutes >= 60 ? `${theme.accent}aa`
+                    : d.minutes > 0 ? `${theme.accent}55`
+                    : theme.surfaceAlt;
+                  return <View key={d.date} style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: bg }} />;
+                })}
+              </View>
+            </Card>
+          </AnimatedEntrance>
+        )}
 
         <View style={{ flexDirection: "row", gap: 10 }}>
           <TouchableOpacity
@@ -426,6 +483,43 @@ export function DashboardScreen() {
           <Btn label="Cancel" onPress={() => setGoalModal(false)} style={{ flex: 1 }} />
           <Btn label="Save Goal" variant="primary" busy={gBusy} onPress={addGoal} style={{ flex: 1 }} />
         </View>
+      </BottomSheetModal>
+
+      <BottomSheetModal visible={shareModal} onClose={() => setShareModal(false)} title="Share Progress Card">
+        <Card elevated style={{ gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <UserAvatar size={52} name={user?.name} pfp={user?.pfp} flairAvatar={flair.avatar} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ color: theme.text, fontSize: 17, fontWeight: "800" }} numberOfLines={1}>{user?.name}</Text>
+              <Text style={{ color: theme.muted, fontSize: 12.5 }} numberOfLines={1}>
+                {user?.username ? `@${user.username} · ` : ""}Level {stats?.level ?? 1}
+              </Text>
+            </View>
+            <BadgePill label="FocusFlow" tone="accent" icon="flame" />
+          </View>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <StatTile label="STREAK" value={`${stats?.streak || 0}d`} color={theme.warn} icon="flame" />
+            <StatTile label="TOTAL" value={`${stats?.totalHours || 0}h`} color={theme.accent} icon="time" />
+            <StatTile label="XP" value={`${stats?.xp ?? 0}`} color={theme.success} icon="trophy" />
+          </View>
+          {user?.username ? (
+            <Text style={{ color: theme.accentText, fontSize: 12, fontWeight: "700", textAlign: "center" }}>
+              {PUBLIC_URL}/u/{user.username}
+            </Text>
+          ) : null}
+        </Card>
+        <Btn
+          label="Share Progress"
+          variant="primary"
+          icon={<Ionicons name="share-social-outline" size={17} color={theme.onAccent} />}
+          onPress={() => {
+            const url = user?.username ? `\n${PUBLIC_URL}/u/${user.username}` : `\n${PUBLIC_URL}`;
+            Share.share({
+              title: "My FocusFlow Study Progress",
+              message: `${user?.name || "My FocusFlow"} — ${stats?.streak || 0}d streak · ${stats?.totalHours || 0}h focused · Level ${stats?.level ?? 1} (${stats?.xp ?? 0} XP) on FocusFlow${url}`,
+            }).catch(() => {});
+          }}
+        />
       </BottomSheetModal>
 
       <BottomSheetModal visible={notifModal} onClose={() => setNotifModal(false)} title="Notifications" scrollable>

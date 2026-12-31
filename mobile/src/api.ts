@@ -13,6 +13,7 @@ import {
 } from "../../lib/offline-sync";
 
 export const BASE_URL = "https://studytracker.newtonsir869.workers.dev";
+export const PUBLIC_URL = "https://shivanshdev.qzz.io";
 const TOKEN_KEY = "ff_auth_token";
 const LEGACY_QUEUE_KEY = "ff_offline_sessions";
 const QUEUE_KEY = "ff_offline_queue_v2";

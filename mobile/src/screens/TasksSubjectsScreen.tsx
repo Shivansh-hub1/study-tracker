@@ -18,7 +18,7 @@ const COLORS = ["#6366f1", "#10b981", "#ec4899", "#f59e0b", "#0ea5e9", "#8b5cf6"
 export function TasksSubjectsScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { theme, syncOffline, syncTick } = useApp();
+  const { theme, syncOffline, syncTick, showToast } = useApp();
   const initialTab = route.params?.screenTab === "sessions" ? "sessions" : "subjects";
   const [tab, setTab] = useState<"subjects" | "sessions">(initialTab);
   const subSwr = useSWR<{ subjects: any[] }>("subjects", () => api("/api/subjects"), { syncTick });
@@ -86,7 +86,7 @@ export function TasksSubjectsScreen() {
             x.id === editSubjId ? { ...x, ...payload, ...(res?.subject || {}) } : x
           ),
         }), { revalidate: !res?._queued });
-        if (res?._queued) Alert.alert("Saved Offline", "Subject update queued and will auto-sync on reconnect.");
+        showToast(res?._queued ? "Subject update queued offline" : "Subject updated", res?._queued ? "warn" : "success");
       } else {
         const tempId = -Date.now();
         const res = await api<{ subject?: any; _queued?: boolean }>(
@@ -98,7 +98,7 @@ export function TasksSubjectsScreen() {
         setSubjModal(false);
         setSName("");
         subSwr.mutate((prev) => ({ subjects: [...(prev?.subjects || []), nextSub] }), { revalidate: !res?._queued });
-        if (res?._queued) Alert.alert("Saved Offline", "Subject queued and will auto-sync on reconnect.");
+        showToast(res?._queued ? "Subject queued offline" : "Subject created", res?._queued ? "warn" : "success");
       }
     } catch (e: any) {
       Alert.alert("Error", e?.message || `Failed to ${editSubjId != null ? "update" : "create"} subject`);
@@ -155,7 +155,7 @@ export function TasksSubjectsScreen() {
       setMTopic("");
       setMNotes("");
       sessSwr.mutate((prev) => ({ sessions: [nextSess, ...(prev?.sessions || [])] }), { revalidate: !res?._queued });
-      if (res?._queued) Alert.alert("Saved Offline", "Session queued and will auto-sync on reconnect.");
+      showToast(res?._queued ? "Session queued offline" : `Logged ${mins}m session`, res?._queued ? "warn" : "success");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save session");
     }

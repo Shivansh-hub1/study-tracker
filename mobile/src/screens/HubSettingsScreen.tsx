@@ -5,7 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useApp } from "../context";
-import { api, BASE_URL, getToken, tzOffsetMin } from "../api";
+import { api, BASE_URL, PUBLIC_URL, getToken, tzOffsetMin } from "../api";
 import { useSWR } from "../swr";
 import { APP_THEMES, getFlairIconName, TABULAR } from "../theme";
 import {
@@ -108,7 +108,7 @@ export function SettingsScreen() {
     theme, themeId, setThemeId,
     flair, setFlair,
     uiPrefs, setUiPrefs, resetUiPrefs,
-    user, refreshUser, logout, syncTick,
+    user, refreshUser, logout, syncTick, showToast,
   } = useApp();
   const [tab, setTab] = useState<"appearance" | "study" | "account">("appearance");
   const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light" | "unlocked">("all");
@@ -181,7 +181,7 @@ export function SettingsScreen() {
         ...(prev || {}),
         settings: settings || { ...(prev?.settings || {}), ...patch },
       }), { revalidate: !res?._queued });
-      Alert.alert(res?._queued ? "Saved Offline" : "Saved", res?._queued ? `${msg} (will sync when online)` : msg);
+      showToast(res?._queued ? `${msg} (queued offline)` : msg, res?._queued ? "warn" : "success");
     } catch (e: any) {
       Alert.alert("Error", e?.message || "Failed to save settings");
     } finally {
@@ -357,6 +357,7 @@ export function SettingsScreen() {
       return;
     }
     setThemeId(tId);
+    showToast(`Theme: ${tName}`, "info");
   };
 
   const inputStyle = {
@@ -769,7 +770,7 @@ export function SettingsScreen() {
                 variant="default"
                 icon={<Ionicons name="share-social-outline" size={16} color={theme.text} />}
                 style={{ marginTop: 8 }}
-                onPress={() => Share.share({ message: `Track my FocusFlow progress: ${BASE_URL}/u/${user.username}` })}
+                onPress={() => Share.share({ message: `Track my FocusFlow progress: ${PUBLIC_URL}/u/${user.username}` })}
               />
             ) : null}
           </Card>

@@ -20,7 +20,28 @@ export interface ThemePalette {
 
 export const TABULAR = { fontVariant: ["tabular-nums"] as ("tabular-nums")[] };
 
+// Shared motion tokens aligned with Emil Kowalski / animate-expo guidelines (no approximated curves).
+export const MOTION_BEZIER = {
+  easeOut: [0.23, 1, 0.32, 1] as const,
+  easeInOut: [0.77, 0, 0.175, 1] as const,
+  sheet: [0.32, 0.72, 0, 1] as const,
+};
+
+export const MOTION_MS = {
+  press: 120,
+  toggle: 200,
+  toastIn: 260,
+  toastOut: 200,
+  progress: 380,
+};
+
 export const APP_THEMES: Record<string, ThemePalette> = {
+  focusify: {
+    id: "focusify", name: "Focusify Obsidian", dark: true,
+    bg: "#060711", surface: "#0b0e1e", surfaceAlt: "#12162d", card: "#0e1226", border: "#23284a",
+    text: "#f8fafc", muted: "#94a3b8", accent: "#6366f1", onAccent: "#ffffff", accentText: "#a5b4fc", accentSoft: "#6366f128",
+    success: "#34d399", warn: "#fbbf24", danger: "#f87171",
+  },
   amoled: {
     id: "amoled", name: "AMOLED Pure", dark: true,
     bg: "#000000", surface: "#06070a", surfaceAlt: "#0e1017", card: "#0a0b10", border: "#1f2436",

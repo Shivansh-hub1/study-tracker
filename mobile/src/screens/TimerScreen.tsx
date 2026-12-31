@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity, Animated } from "react-native";
+import { View, Text, ScrollView, TextInput, Alert, AppState, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { useAudioPlayer } from "expo-audio";
@@ -12,7 +12,14 @@ import { computeTimerSplit } from "../../../lib/timer-session";
 import { resolveSubjectForSlot } from "../../../lib/timetable";
 import { cancelScheduledNotification, scheduleTimerNotification } from "../notifications";
 import { fmtTimer, TABULAR } from "../theme";
-import { BadgePill, Btn, Card, Chip, IconBtn, ScreenHeader, SegmentedControl } from "../ui";
+import { BadgePill, Btn, Card, Chip, CircularProgressRing, IconBtn, PressableScale, ScreenHeader, SegmentedControl } from "../ui";
+
+const QUICK_TIMER_PRESETS = [
+  { id: "pomo25", label: "25/5", kind: "pomodoro" as const, work: 25, short: 5, long: 15 },
+  { id: "deep50", label: "50/10", kind: "pomodoro" as const, work: 50, short: 10, long: 25 },
+  { id: "ultra90", label: "90/20", kind: "pomodoro" as const, work: 90, short: 20, long: 30 },
+  { id: "mock120", label: "2h Mock", kind: "timer" as const, minutes: 120 },
+];
 
 type Mode = "pomodoro" | "timer" | "stopwatch";
 type Phase = "work" | "short" | "long";
@@ -20,8 +27,8 @@ type Phase = "work" | "short" | "long";
 export function TimerScreen() {
   const nav = useNavigation<any>();
   const route = useRoute<any>();
-  const { theme, uiPrefs, queuedCount, refreshQueued, syncTick } = useApp();
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const { theme, uiPrefs, queuedCount, refreshQueued, syncTick, showToast } = useApp();
+  const [zenToggle, setZenToggle] = useState(false);
 
   const subjectsSwr = useSWR<{ subjects: any[] }>("subjects", () => api("/api/subjects"), { syncTick });
   const settingsSwr = useSWR<{ settings?: any }>("settings", () => api("/api/settings"), { syncTick });
@@ -81,21 +88,6 @@ export function TimerScreen() {
   }, [ambientPlayer]);
 
   useEffect(() => {
-    if (!running || !uiPrefs.animations) {
-      pulseAnim.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.03, duration: 950, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 950, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [running, uiPrefs.animations, pulseAnim]);
-
-  useEffect(() => {
     const s = settingsSwr.data?.settings;
     if (s) {
       const cfg = {
@@ -121,8 +113,9 @@ export function TimerScreen() {
   useFocusEffect(
     useCallback(() => {
       const rp = route.params || {};
-      const key = JSON.stringify([rp.presetNonce, rp.presetSubjectId, rp.presetSubjectName, rp.presetMinutes, rp.presetTopic]);
+      const key = JSON.stringify([rp.presetNonce, rp.presetMode, rp.presetSubjectId, rp.presetSubjectName, rp.presetMinutes, rp.presetTopic]);
       if (
+        rp.presetMode === undefined &&
         rp.presetSubjectId === undefined &&
         rp.presetSubjectName === undefined &&
         rp.presetMinutes === undefined &&
@@ -132,6 +125,20 @@ export function TimerScreen() {
       }
       if (appliedPresetRef.current === key) return;
       appliedPresetRef.current = key;
+
+      if (rp.presetMode === "stopwatch") {
+        cancelScheduledNotification(notifIdRef.current);
+        notifIdRef.current = null;
+        setMode("stopwatch");
+        setLaps([]);
+        setBlockTotalSec(0);
+        setSec(0);
+        startedAtRef.current = rp.autoStart ? Date.now() : null;
+        anchorTimeRef.current = Date.now();
+        anchorSecRef.current = 0;
+        setRunning(Boolean(rp.autoStart));
+        return;
+      }
 
       const matched = subjects.length > 0
         ? resolveSubjectForSlot({ subjectId: rp.presetSubjectId ?? null, subjectName: rp.presetSubjectName || "", title: rp.presetTopic || "" }, subjects)
@@ -361,13 +368,13 @@ export function TimerScreen() {
       );
       if (uiPrefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (res?._queued) {
-        Alert.alert("Saved Offline", "No connection — session queued locally and will auto-sync on reconnect.");
+        showToast("Saved offline — will auto-sync on reconnect", "warn");
       } else {
         if (hasConfetti) {
           setCelebrating(true);
           setTimeout(() => setCelebrating(false), 2600);
         }
-        Alert.alert(hasConfetti ? "Session Saved!" : "Session Saved", `Logged ${Math.round(durSec / 60) || 1}m of ${mode}.`);
+        showToast(`Logged ${Math.round(durSec / 60) || 1}m of ${mode}`, "success");
       }
       setNotes("");
       if (!overrideSec && !opts?.keepTimer) resetTimer();
@@ -402,6 +409,44 @@ export function TimerScreen() {
   };
 
   const activeSubject = subjects.find((s) => s.id === subjectId);
+  const zenActive = zenToggle || (uiPrefs.zenFocus && running);
+  const ringProgress =
+    mode === "stopwatch"
+      ? (sec % 60) / 60
+      : blockTotalSec > 0
+      ? Math.max(0, Math.min(1, 1 - liveSecNow / blockTotalSec))
+      : 0;
+  const ringColor =
+    mode === "pomodoro" && phase !== "work"
+      ? theme.success
+      : running
+      ? theme.accent
+      : theme.muted;
+
+  const applyQuickPreset = (preset: (typeof QUICK_TIMER_PRESETS)[number]) => {
+    if (running) return;
+    cancelScheduledNotification(notifIdRef.current);
+    notifIdRef.current = null;
+    startedAtRef.current = null;
+    setLaps([]);
+    if (preset.kind === "pomodoro") {
+      setPomoCfg((cur) => ({ ...cur, work: preset.work, short: preset.short, long: preset.long }));
+      setMode("pomodoro");
+      setPhase("work");
+      setRound(1);
+      const dur = preset.work * 60;
+      setBlockTotalSec(dur);
+      setSec(dur);
+      showToast(`Preset: ${preset.label} Pomodoro`, "info");
+    } else {
+      setMode("timer");
+      setCustomMin(String(preset.minutes));
+      const dur = preset.minutes * 60;
+      setBlockTotalSec(dur);
+      setSec(dur);
+      showToast(`Preset: ${preset.label}`, "info");
+    }
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
@@ -412,15 +457,22 @@ export function TimerScreen() {
           right={
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <IconBtn
+                icon={zenToggle ? "contract-outline" : "expand-outline"}
+                tone={zenToggle ? "accent" : "surface"}
+                label="Toggle zen focus mode"
+                onPress={() => setZenToggle((v) => !v)}
+              />
+              <IconBtn
                 icon={ambientOn ? "musical-notes" : "musical-notes-outline"}
                 tone={ambientOn ? "accent" : "surface"}
                 label="Toggle ambient focus audio"
                 onPress={() => setAmbientOn((v) => !v)}
               />
-              {!(uiPrefs.zenFocus && running) ? (
-                <TouchableOpacity
+              {!zenActive ? (
+                <PressableScale
                   onPress={() => nav.navigate("More", { screen: "Room" })}
-                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Study Buddy Room"
                   style={{
                     height: 44, flexDirection: "row", alignItems: "center", gap: 6,
                     backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1,
@@ -429,7 +481,7 @@ export function TimerScreen() {
                 >
                   <Ionicons name="people-outline" size={16} color={theme.accentText} />
                   <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700" }}>Room</Text>
-                </TouchableOpacity>
+                </PressableScale>
               ) : null}
             </View>
           }
@@ -462,6 +514,24 @@ export function TimerScreen() {
             { id: "stopwatch", label: "Stopwatch" },
           ]}
         />
+
+        {!running && !zenActive && (
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+            {QUICK_TIMER_PRESETS.map((pr) => (
+              <Chip
+                key={pr.id}
+                label={pr.label}
+                icon={pr.kind === "pomodoro" ? "flame-outline" : "hourglass-outline"}
+                active={
+                  pr.kind === "pomodoro"
+                    ? mode === "pomodoro" && pomoCfg.work === pr.work && pomoCfg.short === pr.short
+                    : mode === "timer" && customMin === String(pr.minutes)
+                }
+                onPress={() => applyQuickPreset(pr)}
+              />
+            ))}
+          </View>
+        )}
 
         <Card
           elevated
@@ -509,37 +579,11 @@ export function TimerScreen() {
               const minDelta = lapDeltas.length >= 2 ? Math.min(...lapDeltas) : -1;
               return (
                 <>
-                  <Animated.View
-                    style={{
-                      transform: [{ scale: pulseAnim }],
-                      width: 222,
-                      height: 222,
-                      borderRadius: 111,
-                      borderWidth: 4,
-                      borderColor: running ? theme.accent : theme.border,
-                      backgroundColor: theme.surface,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      shadowColor: running ? theme.accent : "#000",
-                      shadowOpacity: running ? 0.28 : 0,
-                      shadowRadius: 14,
-                      elevation: running ? 4 : 0,
-                    }}
-                  >
-                    <View
-                      style={{
-                        position: "absolute",
-                        top: 8, left: 8, right: 8, bottom: 8,
-                        borderRadius: 103,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: running ? theme.accent + "66" : theme.border,
-                      }}
-                    />
+                  <CircularProgressRing size={232} stroke={8} progress={ringProgress} color={ringColor} trackColor={theme.surfaceAlt}>
                     <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700", letterSpacing: 1 }}>
                       {laps.length > 0 ? `LAP ${laps.length + 1}` : "STOPWATCH"}
                     </Text>
-                    <Text style={[{ color: theme.text, fontSize: 46, fontWeight: "800", letterSpacing: -1, marginTop: 2 }, TABULAR]}>
+                    <Text style={[{ color: theme.text, fontSize: 44, fontWeight: "800", letterSpacing: -1, marginTop: 2 }, TABULAR]}>
                       {fmtTimer(sec)}
                     </Text>
                     {laps.length > 0 ? (
@@ -551,7 +595,7 @@ export function TimerScreen() {
                         {running ? "Tap Lap to mark split" : "Press Start to begin"}
                       </Text>
                     )}
-                  </Animated.View>
+                  </CircularProgressRing>
 
                   <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%", alignItems: "center" }}>
                     <Btn
@@ -617,11 +661,17 @@ export function TimerScreen() {
             })()
           ) : (
             <>
-              <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-                <Text style={[{ color: theme.text, fontSize: 60, fontWeight: "800", letterSpacing: -1 }, TABULAR]}>
+              <CircularProgressRing size={236} stroke={8} progress={ringProgress} color={ringColor} trackColor={theme.surfaceAlt}>
+                <Text style={{ color: theme.muted, fontSize: 10.5, fontWeight: "700", letterSpacing: 1 }}>
+                  {mode === "pomodoro" ? (phase === "work" ? "FOCUS" : "BREAK") : "COUNTDOWN"}
+                </Text>
+                <Text style={[{ color: theme.text, fontSize: 48, fontWeight: "800", letterSpacing: -1, marginTop: 2 }, TABULAR]}>
                   {fmtTimer(sec)}
                 </Text>
-              </Animated.View>
+                <Text style={[{ color: theme.accentText, fontSize: 11.5, fontWeight: "700", marginTop: 4 }, TABULAR]}>
+                  {Math.round(ringProgress * 100)}% complete
+                </Text>
+              </CircularProgressRing>
 
               {mode === "pomodoro" && (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
@@ -672,7 +722,7 @@ export function TimerScreen() {
           />
         </Card>
 
-        {!(uiPrefs.zenFocus && running) && (
+        {!zenActive && (
           <Card>
             <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14.5, marginBottom: 10 }}>Session Tagging</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
